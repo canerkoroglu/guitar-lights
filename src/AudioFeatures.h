@@ -2,8 +2,8 @@
  * AudioFeatures.h — what the audio layer tells the effect engine each frame.
  *
  * Subset of the AudioFeatures model in readme.md, filled each frame from
- * AudioDsp. The same struct is produced whether the source is the real
- * guitar input or the simulated guitar, so effects never change.
+ * AudioDsp. Effects consume the features without depending on the input
+ * hardware details.
  */
 #pragma once
 
@@ -14,6 +14,6 @@ struct AudioFeatures {
   bool  pitchValid;      // a single note is currently detected
   float midiNote;        // continuous MIDI pitch: 45.0 = A2, 45.5 = A2 + 50 cents
   int   note;            // steady note with hysteresis (use for colors), -1 if none
-  float cents;           // pitch relative to note (tuner), -50..+50 give or take hysteresis
+  float cents;           // measured pitch offset from the steady note
   float pitchVelocity;   // semitones per second, + rising / - falling
 };

@@ -5,8 +5,6 @@
  *   Phase 4  pitch (YIN + tracker: steady note, cents, confidence)
  *
  * process() runs in the audio task; snapshot() is safe from any task.
- * With the simulated guitar it also reports the note actually being
- * played, so pitch detection can be checked against it.
  */
 #pragma once
 #include <Arduino.h>
@@ -14,7 +12,7 @@
 
 namespace AudioDsp {
   void begin(float sampleRate, float fullScaleLsb);
-  void process(const float* ac, size_t n, const Settings& s, bool simulated);
+  void process(const float* ac, size_t n, const Settings& s);
 
   struct Snapshot {
     float    level;           // 0..1 VU level
@@ -28,7 +26,6 @@ namespace AudioDsp {
     float    cents;           // pitch relative to note
     float    confidence;      // 0..1 periodicity of the last accepted estimate
     float    velocity;        // semitones per second
-    float    truthMidi;       // simulated guitar's note, -1 if not simulated or silent
     float    cpu;             // % of real time spent in process()
   };
   Snapshot snapshot();
