@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="520" viewBox="0 0 920 520">
+<rect width="100%" height="100%" fill="#1d1f21"/>
+<rect x="20.000000" y="20.000000" width="880.000000" height="480.000000" fill="#13512f" stroke="#ccc" stroke-width="2"/>
+<rect x="32.000000" y="32.000000" width="856.000000" height="456.000000" fill="#2f6fb0" opacity="0.35"/>
+<circle cx="72.000000" cy="245.400000" r="48.000000" fill="#13512f"/>
+<circle cx="848.000000" cy="76.000000" r="48.000000" fill="#13512f"/>
+<circle cx="848.000000" cy="220.000000" r="48.000000" fill="#13512f"/>
+<polyline points="72.000000,245.400000 134.000000,245.400000" fill="none" stroke="#d9a54a" stroke-width="10.000000" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="210.000000,245.400000 258.000000,245.400000" fill="none" stroke="#d9a54a" stroke-width="10.000000" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="234.000000,245.400000 234.000000,302.000000" fill="none" stroke="#d9a54a" stroke-width="10.000000" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="334.000000,245.400000 401.000000,245.400000" fill="none" stroke="#d9a54a" stroke-width="10.000000" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="401.000000,194.600000 401.000000,143.800000 401.000000,76.000000 462.000000,76.000000" fill="none" stroke="#d9a54a" stroke-width="10.000000" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="538.000000,76.000000 848.000000,76.000000" fill="none" stroke="#d9a54a" stroke-width="10.000000" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="599.000000,245.400000 599.000000,194.600000" fill="none" stroke="#d9a54a" stroke-width="10.000000" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="599.000000,296.200000 599.000000,378.000000 234.000000,378.000000" fill="none" stroke="#d9a54a" stroke-width="10.000000" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="599.000000,296.200000 678.000000,296.200000" fill="none" stroke="#d9a54a" stroke-width="10.000000" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="599.000000,143.800000 678.000000,143.800000 678.000000,232.000000" fill="none" stroke="#d9a54a" stroke-width="16.000000" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="678.000000,220.000000 848.000000,220.000000" fill="none" stroke="#d9a54a" stroke-width="16.000000" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="401.000000,296.200000 336.000000,296.200000" fill="none" stroke="#d9a54a" stroke-width="16.000000" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="420.000000,454.000000 368.000000,454.000000" fill="none" stroke="#d9a54a" stroke-width="16.000000" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="500.000000,454.000000 552.000000,454.000000" fill="none" stroke="#d9a54a" stroke-width="16.000000" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="740.000000,296.000000 788.000000,296.000000" fill="none" stroke="#d9a54a" stroke-width="16.000000" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="740.000000,152.000000 790.000000,152.000000" fill="none" stroke="#d9a54a" stroke-width="16.000000" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="362.000000" y="131.800000" width="78.000000" height="24.000000" fill="#e8c068"/>
+<rect x="362.000000" y="182.600000" width="78.000000" height="24.000000" fill="#e8c068"/>
+<rect x="362.000000" y="233.400000" width="78.000000" height="24.000000" fill="#e8c068"/>
+<rect x="362.000000" y="284.200000" width="78.000000" height="24.000000" fill="#e8c068"/>
+<rect x="560.000000" y="284.200000" width="78.000000" height="24.000000" fill="#e8c068"/>
+<rect x="560.000000" y="233.400000" width="78.000000" height="24.000000" fill="#e8c068"/>
+<rect x="560.000000" y="182.600000" width="78.000000" height="24.000000" fill="#e8c068"/>
+<rect x="560.000000" y="131.800000" width="78.000000" height="24.000000" fill="#e8c068"/>
+<rect x="114.000000" y="219.400000" width="40.000000" height="52.000000" fill="#e8c068"/>
+<rect x="190.000000" y="219.400000" width="40.000000" height="52.000000" fill="#e8c068"/>
+<rect x="238.000000" y="219.400000" width="40.000000" height="52.000000" fill="#e8c068"/>
+<rect x="314.000000" y="219.400000" width="40.000000" height="52.000000" fill="#e8c068"/>
+<rect x="208.000000" y="282.000000" width="52.000000" height="40.000000" fill="#e8c068"/>
+<rect x="208.000000" y="358.000000" width="52.000000" height="40.000000" fill="#e8c068"/>
+<rect x="442.000000" y="50.000000" width="40.000000" height="52.000000" fill="#e8c068"/>
+<rect x="518.000000" y="50.000000" width="40.000000" height="52.000000" fill="#e8c068"/>
+<rect x="714.000000" y="56.000000" width="52.000000" height="40.000000" fill="#e8c068"/>
+<rect x="714.000000" y="132.000000" width="52.000000" height="40.000000" fill="#e8c068"/>
+<rect x="652.000000" y="212.000000" width="52.000000" height="40.000000" fill="#e8c068"/>
+<rect x="652.000000" y="288.000000" width="52.000000" height="40.000000" fill="#e8c068"/>
+<rect x="714.000000" y="200.000000" width="52.000000" height="40.000000" fill="#e8c068"/>
+<rect x="714.000000" y="276.000000" width="52.000000" height="40.000000" fill="#e8c068"/>
+<rect x="474.000000" y="358.000000" width="52.000000" height="40.000000" fill="#e8c068"/>
+<rect x="474.000000" y="434.000000" width="52.000000" height="40.000000" fill="#e8c068"/>
+<rect x="394.000000" y="358.000000" width="52.000000" height="40.000000" fill="#e8c068"/>
+<rect x="394.000000" y="434.000000" width="52.000000" height="40.000000" fill="#e8c068"/>
+<circle cx="72.000000" cy="245.400000" r="32.000000" fill="#e8c068"/>
+<circle cx="72.000000" cy="245.400000" r="18.000000" fill="#111"/>
+<circle cx="72.000000" cy="380.000000" r="32.000000" fill="#e8c068"/>
+<circle cx="72.000000" cy="380.000000" r="18.000000" fill="#111"/>
+<circle cx="848.000000" cy="76.000000" r="32.000000" fill="#e8c068"/>
+<circle cx="848.000000" cy="76.000000" r="18.000000" fill="#111"/>
+<circle cx="848.000000" cy="220.000000" r="32.000000" fill="#e8c068"/>
+<circle cx="848.000000" cy="220.000000" r="18.000000" fill="#111"/>
+<circle cx="848.000000" cy="356.000000" r="32.000000" fill="#e8c068"/>
+<circle cx="848.000000" cy="356.000000" r="18.000000" fill="#111"/>
+<circle cx="336.000000" cy="296.200000" r="12.000000" fill="#e8c068"/>
+<circle cx="336.000000" cy="296.200000" r="6.000000" fill="#111"/>
+<circle cx="368.000000" cy="454.000000" r="12.000000" fill="#e8c068"/>
+<circle cx="368.000000" cy="454.000000" r="6.000000" fill="#111"/>
+<circle cx="552.000000" cy="454.000000" r="12.000000" fill="#e8c068"/>
+<circle cx="552.000000" cy="454.000000" r="6.000000" fill="#111"/>
+<circle cx="788.000000" cy="296.000000" r="12.000000" fill="#e8c068"/>
+<circle cx="788.000000" cy="296.000000" r="6.000000" fill="#111"/>
+<circle cx="790.000000" cy="152.000000" r="12.000000" fill="#e8c068"/>
+<circle cx="790.000000" cy="152.000000" r="6.000000" fill="#111"/>
+<polyline points="444.000000,116.000000 556.000000,116.000000" fill="none" stroke="#fff" stroke-width="6.000000"/>
+<polyline points="444.000000,324.000000 556.000000,324.000000" fill="none" stroke="#fff" stroke-width="6.000000"/>
+<circle cx="350.000000" cy="110.000000" r="7.000000" fill="#fff"/>
+<text x="500.000000" y="220.000000" fill="#9fd3ff" font-family="Menlo,monospace" font-size="13" text-anchor="middle" dominant-baseline="central">U1</text>
+<text x="172.000000" y="245.400000" fill="#9fd3ff" font-family="Menlo,monospace" font-size="13" text-anchor="middle" dominant-baseline="central">C3</text>
+<text x="296.000000" y="245.400000" fill="#9fd3ff" font-family="Menlo,monospace" font-size="13" text-anchor="middle" dominant-baseline="central">R2</text>
+<text x="234.000000" y="340.000000" fill="#9fd3ff" font-family="Menlo,monospace" font-size="13" text-anchor="middle" dominant-baseline="central">R3</text>
+<text x="500.000000" y="76.000000" fill="#9fd3ff" font-family="Menlo,monospace" font-size="13" text-anchor="middle" dominant-baseline="central">R1</text>
+<text x="740.000000" y="114.000000" fill="#9fd3ff" font-family="Menlo,monospace" font-size="13" text-anchor="middle" dominant-baseline="central">C2</text>
+<text x="678.000000" y="270.000000" fill="#9fd3ff" font-family="Menlo,monospace" font-size="13" text-anchor="middle" dominant-baseline="central">R5</text>
+<text x="740.000000" y="258.000000" fill="#9fd3ff" font-family="Menlo,monospace" font-size="13" text-anchor="middle" dominant-baseline="central">C1</text>
+<text x="500.000000" y="416.000000" fill="#9fd3ff" font-family="Menlo,monospace" font-size="13" text-anchor="middle" dominant-baseline="central">R4</text>
+<text x="420.000000" y="416.000000" fill="#9fd3ff" font-family="Menlo,monospace" font-size="13" text-anchor="middle" dominant-baseline="central">C4</text>
+<text x="72.000000" y="203.400000" fill="#fff" font-family="Menlo,monospace" font-size="13" text-anchor="middle">TIP</text>
+<text x="72.000000" y="338.000000" fill="#fff" font-family="Menlo,monospace" font-size="13" text-anchor="middle">GND</text>
+<text x="848.000000" y="34.000000" fill="#fff" font-family="Menlo,monospace" font-size="13" text-anchor="middle">OUT</text>
+<text x="848.000000" y="178.000000" fill="#fff" font-family="Menlo,monospace" font-size="13" text-anchor="middle">3V3</text>
+<text x="848.000000" y="314.000000" fill="#fff" font-family="Menlo,monospace" font-size="13" text-anchor="middle">GND</text>
+</svg>

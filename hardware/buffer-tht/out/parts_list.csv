@@ -1,0 +1,11 @@
+Ref,Value,Package,Note
+C1,100nF,disc 5.08,
+C2,22nF,disc 5.08,
+C3,100nF,disc 5.08,
+C4,10uF,radial 2.5 D5,polarized: + toward the + mark (VBIAS)
+R1,1k,axial 7.62,
+R2,100k,axial 7.62,
+R3,2.2M,axial 7.62,
+R4,100k,axial 7.62,
+R5,100k,axial 7.62,
+U1,MCP6022-I/P,DIP-8,"notch toward the board top, pin 1 at the dot"
