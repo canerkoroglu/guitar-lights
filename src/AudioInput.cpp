@@ -4,7 +4,6 @@
 #include <esp_adc_cal.h>
 #include <math.h>
 #include "Config.h"
-#include "GuitarSynth.h"
 #include "AudioDsp.h"
 
 /*
@@ -31,6 +30,9 @@ constexpr adc1_channel_t CHANNEL   = ADC1_CHANNEL_6;   // GPIO34
 constexpr uint32_t       I2S_RATE  = AudioInput::SAMPLE_RATE * 2;
 constexpr size_t         DMA_LEN   = 512;              // raw samples per DMA buffer (16 ms)
 constexpr uint32_t       WINDOW_US = 250000;           // statistics window
+constexpr TickType_t     READ_TIMEOUT = pdMS_TO_TICKS(500);
+constexpr uint8_t        RECOVERY_ERRORS = 3;
+constexpr uint16_t       ADC_RAIL_MARGIN = 8;
 constexpr float          DC_POLE   = 0.995f;           // DC blocker, ~13 Hz corner at 16 kHz
 constexpr float          ZC_HYST   = 12.0f;            // raw LSB hysteresis for zero crossings
 
@@ -40,9 +42,44 @@ AudioInput::Stats published = {};
 uint16_t          ring[AudioInput::SCOPE_LEN] = {};
 size_t            ringPos = 0;
 uint16_t          rawLo = 0, rawHi = 4095;
+uint16_t          biasRaw = 0;
+float             fullScaleLsb = 1.0f;
 
 float rawToV(int raw) {
   return esp_adc_cal_raw_to_voltage((uint32_t)constrain(raw, 0, 4095), &cal) / 1000.0f;
+}
+
+i2s_config_t makeI2sConfig() {
+  i2s_config_t cfg = {};
+  cfg.mode                 = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_RX | I2S_MODE_ADC_BUILT_IN);
+  cfg.sample_rate          = I2S_RATE;
+  cfg.bits_per_sample      = I2S_BITS_PER_SAMPLE_16BIT;
+  cfg.channel_format       = I2S_CHANNEL_FMT_ONLY_LEFT;
+  cfg.communication_format = I2S_COMM_FORMAT_STAND_I2S;
+  cfg.intr_alloc_flags     = ESP_INTR_FLAG_LEVEL1;
+  cfg.dma_buf_count        = 4;
+  cfg.dma_buf_len          = DMA_LEN;
+  cfg.use_apll             = false;
+  return cfg;
+}
+
+bool startI2s() {
+  const i2s_config_t cfg = makeI2sConfig();
+  if (i2s_driver_install(I2S_PORT, &cfg, 0, nullptr) != ESP_OK) return false;
+  if (adc1_config_channel_atten(CHANNEL, ADC_ATTEN_DB_11) != ESP_OK ||
+      i2s_set_adc_mode(ADC_UNIT_1, CHANNEL) != ESP_OK ||
+      i2s_adc_enable(I2S_PORT) != ESP_OK) {
+    i2s_adc_disable(I2S_PORT);
+    i2s_driver_uninstall(I2S_PORT);
+    return false;
+  }
+  return true;
+}
+
+bool restartI2s() {
+  i2s_adc_disable(I2S_PORT);
+  i2s_driver_uninstall(I2S_PORT);
+  return startI2s();
 }
 
 void audioTask(void*) {
@@ -52,14 +89,31 @@ void audioTask(void*) {
 
   float    dcX = 0.0f, dcY = 0.0f;
   bool     primed = false, above = false;
-  uint32_t n = 0, clipped = 0, crossings = 0;
+  uint32_t n = 0, clipped = 0, outOfRange = 0, crossings = 0;
+  uint8_t consecutiveErrors = 0;
   uint16_t mn = 4095, mx = 0;
   double   sum = 0.0, sumSq = 0.0;
   uint32_t winStart = micros();
 
   for (;;) {
     size_t bytes = 0;
-    if (i2s_read(I2S_PORT, dma, sizeof(dma), &bytes, portMAX_DELAY) != ESP_OK) continue;
+    const esp_err_t readResult = i2s_read(I2S_PORT, dma, sizeof(dma), &bytes, READ_TIMEOUT);
+    if (readResult != ESP_OK || bytes == 0) {
+      if (++consecutiveErrors >= RECOVERY_ERRORS) {
+        const bool recovered = restartI2s();
+        consecutiveErrors = 0;
+        if (!recovered) vTaskDelay(pdMS_TO_TICKS(250));
+        dcX = dcY = 0.0f;
+        primed = above = false;
+        n = clipped = outOfRange = crossings = 0;
+        mn = 4095;
+        mx = 0;
+        sum = sumSq = 0.0;
+        winStart = micros();
+      }
+      continue;
+    }
+    consecutiveErrors = 0;
 
     // 32 kHz -> 16 kHz: average each pair. Top 4 bits carry the channel number.
     const size_t count = bytes / (2 * sizeof(uint16_t));
@@ -67,9 +121,7 @@ void audioTask(void*) {
       block[i] = ((dma[2 * i] & 0x0FFF) + (dma[2 * i + 1] & 0x0FFF) + 1) / 2;
     }
 
-    const Settings& settings  = ConfigStore::get();
-    const bool      simulated = settings.audioSource == SOURCE_SIMULATED;
-    if (simulated) GuitarSynth::render(block, count, settings);
+    const Settings settings = ConfigStore::snapshot();
 
     for (size_t i = 0; i < count; i++) {
       const uint16_t raw = block[i];
@@ -84,7 +136,8 @@ void audioTask(void*) {
 
       if (raw < mn) mn = raw;
       if (raw > mx) mx = raw;
-      if (raw < rawLo || raw > rawHi) clipped++;
+      if (raw <= ADC_RAIL_MARGIN || raw >= 4095 - ADC_RAIL_MARGIN) clipped++;
+      if (raw < rawLo || raw > rawHi) outOfRange++;
       sum   += raw;
       sumSq += (double)y * y;
 
@@ -93,7 +146,7 @@ void audioTask(void*) {
     }
     n += count;
 
-    AudioDsp::process(ac, count, settings, simulated);
+    AudioDsp::process(ac, count, settings);
 
     portENTER_CRITICAL(&mux);
     for (size_t i = 0; i < count; i++) {
@@ -117,16 +170,19 @@ void audioTask(void*) {
       s.maxV        = rawToV(mx);
       s.p2pV        = s.maxV - s.minV;
       s.rmsV        = sqrtf((float)(sumSq / n)) * vPerLsb;
+      s.rmsDb       = 20.0f * log10f((sqrtf((float)(sumSq / n)) + 1e-3f) / fullScaleLsb);
       s.clipped     = clipped;
+      s.outOfRange  = outOfRange;
       s.zeroCrossHz = crossings / secs;
       s.rawLo       = rawLo;
       s.rawHi       = rawHi;
+      s.updatedAtMs = millis();
 
       portENTER_CRITICAL(&mux);
       published = s;
       portEXIT_CRITICAL(&mux);
 
-      n = clipped = crossings = 0;
+      n = clipped = outOfRange = crossings = 0;
       mn = 4095;
       mx = 0;
       sum = sumSq = 0.0;
@@ -138,43 +194,34 @@ void audioTask(void*) {
 }  // namespace
 
 bool AudioInput::begin() {
-  i2s_config_t cfg = {};
-  cfg.mode                 = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_RX | I2S_MODE_ADC_BUILT_IN);
-  cfg.sample_rate          = I2S_RATE;
-  cfg.bits_per_sample      = I2S_BITS_PER_SAMPLE_16BIT;
-  cfg.channel_format       = I2S_CHANNEL_FMT_ONLY_LEFT;
-  cfg.communication_format = I2S_COMM_FORMAT_STAND_I2S;
-  cfg.intr_alloc_flags     = ESP_INTR_FLAG_LEVEL1;
-  cfg.dma_buf_count        = 4;
-  cfg.dma_buf_len          = DMA_LEN;
-  cfg.use_apll             = false;
-
-  if (i2s_driver_install(I2S_PORT, &cfg, 0, nullptr) != ESP_OK) return false;
-  // The I2S pattern table hard-codes 11 dB attenuation (~0..3.1 V); this
-  // call only routes the pin to the ADC.
-  adc1_config_channel_atten(CHANNEL, ADC_ATTEN_DB_11);
-  if (i2s_set_adc_mode(ADC_UNIT_1, CHANNEL) != ESP_OK) return false;
-  if (i2s_adc_enable(I2S_PORT) != ESP_OK) return false;
+  if (!startI2s()) return false;
 
   esp_adc_cal_characterize(ADC_UNIT_1, ADC_ATTEN_DB_11, ADC_WIDTH_BIT_12, 1100, &cal);
   // Raw limits of the range Espressif specifies as accurate at 11 dB.
   while (rawLo < 4095 && rawToV(rawLo) < 0.150f) rawLo++;
   while (rawHi > 0 && rawToV(rawHi) > 2.450f) rawHi--;
 
-  // Bias point and scale for the simulated guitar and the VU full scale.
-  int biasRaw = rawLo;
+  // Bias point is the circuit's expected DC midpoint; full scale is the
+  // available positive ADC swing above that midpoint.
+  biasRaw = rawLo;
   while (biasRaw < rawHi && rawToV(biasRaw) < 1.650f) biasRaw++;
   const float lsbPerVolt = (rawHi - rawLo) / (2.450f - 0.150f);
-  GuitarSynth::begin(ACTUAL_RATE, biasRaw, lsbPerVolt);
-  AudioDsp::begin(ACTUAL_RATE, (float)(rawHi - biasRaw));   // clean swing above bias
+  fullScaleLsb = (float)(rawHi - biasRaw);
+  AudioDsp::begin(ACTUAL_RATE, fullScaleLsb);   // clean swing above bias
 
-  return xTaskCreatePinnedToCore(audioTask, "audio", 4096, nullptr, 3, nullptr, 1) == pdPASS;
+  if (xTaskCreatePinnedToCore(audioTask, "audio", 4096, nullptr, 3, nullptr, 1) != pdPASS) {
+    i2s_adc_disable(I2S_PORT);
+    i2s_driver_uninstall(I2S_PORT);
+    return false;
+  }
+  return true;
 }
 
 AudioInput::Stats AudioInput::stats() {
   portENTER_CRITICAL(&mux);
   Stats s = published;
   portEXIT_CRITICAL(&mux);
+  s.running = s.updatedAtMs != 0 && (uint32_t)(millis() - s.updatedAtMs) <= 750;
   return s;
 }
 

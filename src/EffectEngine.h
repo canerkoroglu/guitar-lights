@@ -12,6 +12,7 @@ class EffectEngine {
 public:
   void begin(CRGB* leds, uint16_t n) { leds_ = leds; n_ = n; }
   void render(const Settings& s, uint32_t now, const AudioFeatures& a);
+  void renderTuner(const Settings& s, uint32_t now, const AudioFeatures& a);
 
 private:
   struct Ripple {
@@ -67,6 +68,9 @@ private:
   Comet    comets_[MAX_COMETS] = {};
   float    stepFrom_ = 0.0f, stepTarget_ = 0.0f;
   uint32_t stepStart_ = 0;
+  float    tunerCents_ = 0.0f;
+  int      tunerNote_  = -1;
+  uint32_t tunerLastNow_ = 0;
 
   // Late note: pitch is confirmed a little after the attack that starts it.
   int      youngestRipple_ = -1, youngestComet_ = -1, lastNote_ = -1;

@@ -4,6 +4,7 @@
 
 static Settings    g;
 static Preferences prefs;
+static portMUX_TYPE settingsMux = portMUX_INITIALIZER_UNLOCKED;
 
 // Changes apply immediately but are written to flash (NVS) only after
 // SAVE_DELAY_MS without further changes. Dragging a slider would otherwise
@@ -30,15 +31,16 @@ static RGBColor fromHex(const char* s) {
 }
 
 void ConfigStore::setDefaults() {
-  g.power       = true;
-  g.brightness  = 64;
-  g.mode        = MODE_RAINBOW;
-  g.speed       = 50;
-  g.trail       = 50;
-  g.staticColor = {255, 0, 0};
-  g.pitchLow    = 40;   // E2, lowest open string
-  g.pitchHigh   = 76;   // E5 (readme.md Phase 4 target range)
-  g.reverse     = false;
+  Settings d{};
+  d.power       = true;
+  d.brightness  = 64;
+  d.mode        = MODE_VU;       // audio-reactive default for the guitar input
+  d.speed       = 50;
+  d.trail       = 50;
+  d.staticColor = {255, 0, 0};
+  d.pitchLow    = 40;   // E2, lowest open string
+  d.pitchHigh   = 76;   // E5 (readme.md Phase 4 target range)
+  d.reverse     = false;
 
   // 12-step hue wheel, C = red ... B = rose (readme.md "Pitch Color" example).
   static const uint32_t pal[12] = {
@@ -46,22 +48,26 @@ void ConfigStore::setDefaults() {
     0x00ffff, 0x007fff, 0x0000ff, 0x7f00ff, 0xff00ff, 0xff007f
   };
   for (int i = 0; i < 12; i++) {
-    g.noteColors[i] = {(uint8_t)(pal[i] >> 16), (uint8_t)(pal[i] >> 8), (uint8_t)pal[i]};
+    d.noteColors[i] = {(uint8_t)(pal[i] >> 16), (uint8_t)(pal[i] >> 8), (uint8_t)pal[i]};
   }
 
-  g.audioSource = SOURCE_SIMULATED;   // no input circuit yet
-  g.gateDb      = -45;
-  g.fullDb      = -6;
-  g.releaseMs   = 120;
-  g.attackDb    = 6;
-  g.pitchConf   = 85;
+  d.gateDb      = -45;
+  d.fullDb      = -6;
+  d.releaseMs   = 120;
+  d.attackDb    = 6;
+  d.pitchConf   = 85;
 
-  g.testAuto  = true;
-  g.testLevel = 0.7f;
-  g.testNote  = -1;
+  portENTER_CRITICAL(&settingsMux);
+  g = d;
+  portEXIT_CRITICAL(&settingsMux);
 }
 
-Settings& ConfigStore::get() { return g; }
+Settings ConfigStore::snapshot() {
+  portENTER_CRITICAL(&settingsMux);
+  const Settings copy = g;
+  portEXIT_CRITICAL(&settingsMux);
+  return copy;
+}
 
 void ConfigStore::begin() {
   setDefaults();
@@ -88,31 +94,26 @@ void ConfigStore::loop() {
 }
 
 String ConfigStore::toJson() {
+  const Settings s = snapshot();
   JsonDocument doc;
-  doc["power"]       = g.power;
-  doc["brightness"]  = g.brightness;
-  doc["mode"]        = g.mode;
-  doc["speed"]       = g.speed;
-  doc["trail"]       = g.trail;
-  doc["staticColor"] = toHex(g.staticColor);
-  doc["pitchLow"]    = g.pitchLow;
-  doc["pitchHigh"]   = g.pitchHigh;
-  doc["reverse"]     = g.reverse;
+  doc["power"]       = s.power;
+  doc["brightness"]  = s.brightness;
+  doc["mode"]        = s.mode;
+  doc["speed"]       = s.speed;
+  doc["trail"]       = s.trail;
+  doc["staticColor"] = toHex(s.staticColor);
+  doc["pitchLow"]    = s.pitchLow;
+  doc["pitchHigh"]   = s.pitchHigh;
+  doc["reverse"]     = s.reverse;
 
   JsonArray nc = doc["noteColors"].to<JsonArray>();
-  for (int i = 0; i < 12; i++) nc.add(toHex(g.noteColors[i]));
+  for (int i = 0; i < 12; i++) nc.add(toHex(s.noteColors[i]));
 
-  doc["source"]    = g.audioSource;
-  doc["gateDb"]    = g.gateDb;
-  doc["fullDb"]    = g.fullDb;
-  doc["releaseMs"] = g.releaseMs;
-  doc["attackDb"]  = g.attackDb;
-  doc["pitchConf"] = g.pitchConf;
-
-  JsonObject t = doc["test"].to<JsonObject>();
-  t["auto"]  = g.testAuto;
-  t["level"] = g.testLevel;
-  t["note"]  = g.testNote;
+  doc["gateDb"]    = s.gateDb;
+  doc["fullDb"]    = s.fullDb;
+  doc["releaseMs"] = s.releaseMs;
+  doc["attackDb"]  = s.attackDb;
+  doc["pitchConf"] = s.pitchConf;
 
   String out;
   serializeJson(doc, out);
@@ -123,43 +124,38 @@ bool ConfigStore::fromJson(const String& body, String& err) {
   JsonDocument doc;
   DeserializationError e = deserializeJson(doc, body);
   if (e) { err = e.c_str(); return false; }
+  if (!doc.is<JsonObject>()) { err = "expected JSON object"; return false; }
+  Settings next = snapshot();
 
   // Partial updates are allowed: only keys present in the body change.
-  if (!doc["power"].isNull())       g.power      = doc["power"].as<bool>();
-  if (!doc["brightness"].isNull())  g.brightness = constrain(doc["brightness"].as<int>(), 0, 255);
-  if (!doc["mode"].isNull())        g.mode       = constrain(doc["mode"].as<int>(), 0, (int)MODE_COUNT - 1);
-  if (!doc["speed"].isNull())       g.speed      = constrain(doc["speed"].as<int>(), 1, 100);
-  if (!doc["trail"].isNull())       g.trail      = constrain(doc["trail"].as<int>(), 1, 100);
-  if (!doc["staticColor"].isNull()) g.staticColor = fromHex(doc["staticColor"].as<const char*>());
-  if (!doc["pitchLow"].isNull())    g.pitchLow   = constrain(doc["pitchLow"].as<int>(), 24, 107);
-  if (!doc["pitchHigh"].isNull())   g.pitchHigh  = constrain(doc["pitchHigh"].as<int>(), 25, 108);
-  if (!doc["reverse"].isNull())     g.reverse    = doc["reverse"].as<bool>();
-  if (g.pitchHigh <= g.pitchLow)    g.pitchHigh  = g.pitchLow + 1;
+  if (!doc["power"].isNull())       next.power      = doc["power"].as<bool>();
+  if (!doc["brightness"].isNull())  next.brightness = constrain(doc["brightness"].as<int>(), 0, 255);
+  if (!doc["mode"].isNull())        next.mode       = constrain(doc["mode"].as<int>(), 0, (int)MODE_COUNT - 1);
+  if (!doc["speed"].isNull())       next.speed      = constrain(doc["speed"].as<int>(), 1, 100);
+  if (!doc["trail"].isNull())       next.trail      = constrain(doc["trail"].as<int>(), 1, 100);
+  if (!doc["staticColor"].isNull()) next.staticColor = fromHex(doc["staticColor"].as<const char*>());
+  if (!doc["pitchLow"].isNull())    next.pitchLow   = constrain(doc["pitchLow"].as<int>(), 24, 107);
+  if (!doc["pitchHigh"].isNull())   next.pitchHigh  = constrain(doc["pitchHigh"].as<int>(), 25, 108);
+  if (!doc["reverse"].isNull())     next.reverse    = doc["reverse"].as<bool>();
+  if (next.pitchHigh <= next.pitchLow)    next.pitchHigh  = next.pitchLow + 1;
 
   if (doc["noteColors"].is<JsonArray>()) {
     int i = 0;
     for (JsonVariant v : doc["noteColors"].as<JsonArray>()) {
       if (i >= 12) break;
-      g.noteColors[i++] = fromHex(v.as<const char*>());
+      next.noteColors[i++] = fromHex(v.as<const char*>());
     }
   }
 
-  if (!doc["source"].isNull())    g.audioSource = constrain(doc["source"].as<int>(), 0, 1);
-  if (!doc["gateDb"].isNull())    g.gateDb      = constrain(doc["gateDb"].as<int>(), -80, -10);
-  if (!doc["fullDb"].isNull())    g.fullDb      = constrain(doc["fullDb"].as<int>(), -40, 0);
-  if (!doc["releaseMs"].isNull()) g.releaseMs   = constrain(doc["releaseMs"].as<int>(), 20, 1000);
-  if (!doc["attackDb"].isNull())  g.attackDb    = constrain(doc["attackDb"].as<int>(), 2, 30);
-  if (!doc["pitchConf"].isNull()) g.pitchConf   = constrain(doc["pitchConf"].as<int>(), 50, 99);
-  if (g.fullDb < g.gateDb + 6)    g.fullDb      = g.gateDb + 6;   // keep a usable range
+  if (!doc["gateDb"].isNull())    next.gateDb      = constrain(doc["gateDb"].as<int>(), -80, -10);
+  if (!doc["fullDb"].isNull())    next.fullDb      = constrain(doc["fullDb"].as<int>(), -40, 0);
+  if (!doc["releaseMs"].isNull()) next.releaseMs   = constrain(doc["releaseMs"].as<int>(), 20, 1000);
+  if (!doc["attackDb"].isNull())  next.attackDb    = constrain(doc["attackDb"].as<int>(), 2, 30);
+  if (!doc["pitchConf"].isNull()) next.pitchConf   = constrain(doc["pitchConf"].as<int>(), 50, 99);
+  if (next.fullDb < next.gateDb + 6)    next.fullDb      = next.gateDb + 6;   // keep a usable range
 
-  if (doc["test"].is<JsonObject>()) {
-    JsonObject t = doc["test"].as<JsonObject>();
-    if (!t["auto"].isNull())  g.testAuto  = t["auto"].as<bool>();
-    if (!t["level"].isNull()) g.testLevel = constrain(t["level"].as<float>(), 0.0f, 1.0f);
-    if (!t["note"].isNull()) {
-      int n = t["note"].as<int>();   // MIDI note, or -1 for none
-      g.testNote = (n < 0) ? -1 : (int8_t)constrain(n, 24, 108);
-    }
-  }
+  portENTER_CRITICAL(&settingsMux);
+  g = next;
+  portEXIT_CRITICAL(&settingsMux);
   return true;
 }

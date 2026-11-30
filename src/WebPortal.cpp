@@ -1,15 +1,27 @@
 #include "WebPortal.h"
 #include <WebServer.h>
+#include <ArduinoJson.h>
 #include "Config.h"
 #include "AudioDsp.h"
-#include "GuitarSynth.h"
 #include "AudioInput.h"
-#include "TestTone.h"
 #include "Presets.h"
+#include "TunerMode.h"
 
 static WebServer   server(80);
 static const CRGB* ledBuf   = nullptr;
 static uint16_t    ledCount = 0;
+
+struct NoiseCalibration {
+  bool active = false;
+  bool done = false;
+  bool failed = false;
+  uint8_t windows = 0;
+  uint32_t startedAt = 0;
+  uint32_t lastWindow = 0;
+  float noiseDb = -100.0f;
+  int8_t gateDb = -45;
+};
+static NoiseCalibration noiseCalibration;
 
 static const char INDEX_HTML[] PROGMEM = R"rawhtml(<!doctype html>
 <html lang="en"><head>
@@ -20,6 +32,7 @@ static const char INDEX_HTML[] PROGMEM = R"rawhtml(<!doctype html>
 :root{--bg:#0e0f13;--card:#1a1d24;--line:#2a2f3a;--fg:#e7e9ee;--mut:#8a90a0;--acc:#5b8cff}
 *{box-sizing:border-box}
 body{margin:0 auto;max-width:560px;padding:16px;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,-apple-system,sans-serif}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}.lang{display:flex;align-items:center;gap:8px;color:var(--mut);font-size:13px}
 h1{font-size:20px;margin:0 0 2px}
 .sub{color:var(--mut);margin:0 0 16px;font-size:13px}
 .card{background:var(--card);border-radius:12px;padding:6px 16px;margin-bottom:14px}
@@ -62,144 +75,174 @@ canvas{display:block;width:100%;height:140px;background:#0b0c10;border-radius:8p
 .presets{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:6px 0 14px}
 .presets button{padding:10px 4px;font-size:13px;background:#232836;border:1px solid var(--line)}
 .presets button.on{background:var(--acc);border-color:var(--acc)}
+.tuner{display:flex;flex-direction:column;align-items:center;padding:4px 0 14px}
+.tnote{font-size:44px;font-weight:700;line-height:1.1;min-height:1.1em}
+.tcents{font-size:14px;color:var(--mut);min-height:1.4em}
+.tscale{position:relative;width:100%;height:18px;margin-top:6px;border-radius:9px;background:linear-gradient(90deg,#7a2530,#8a6a1a 35%,#1f5f3a 47%,#1f5f3a 53%,#8a6a1a 65%,#7a2530)}
+.tscale b{position:absolute;top:-3px;width:4px;height:24px;margin-left:-2px;border-radius:2px;background:#fff;left:50%;transition:left .12s;display:none}
+.tnote.in{color:#3ddc84}
 @media (max-width:420px){.notes{grid-template-columns:repeat(4,1fr)}}
 </style></head><body>
-<h1>Guitar RGB</h1>
-<p class="sub">16 &times; WS2812B &middot; <span id="stat">connecting&hellip;</span></p>
+<div class="top"><h1>Guitar RGB</h1><label class="lang"><span data-i18n="language">Language</span><select id="language" aria-label="Language"><option value="en">English</option><option value="tr">Türkçe</option></select></label></div>
+<p class="sub">16 &times; WS2812B &middot; <span id="stat" data-i18n="connecting">connecting&hellip;</span></p>
 
 <div class="card">
-  <h2>Live</h2>
+  <h2 data-i18n="live">Live</h2>
   <div class="strip" id="strip"></div>
 </div>
 
 <div class="card">
-  <h2>Presets</h2>
+  <h2 data-i18n="tuner">Tuner</h2>
+  <div class="row"><span data-i18n="tunerOnLeds">Tuner on the LEDs</span><label class="sw"><input type="checkbox" id="tunerOn" data-local><i></i></label></div>
+  <div class="tuner" id="tunerView" hidden>
+    <div class="tnote" id="tNote">&ndash;</div>
+    <div class="tcents" id="tCents">&nbsp;</div>
+    <div class="tscale"><b id="tNeedle"></b></div>
+  </div>
+  <p class="hint" data-i18n="tunerHint">In tune: the two center LEDs turn green.</p>
+</div>
+
+<div class="card">
+  <h2 data-i18n="presets">Presets</h2>
   <div class="presets" id="presets"></div>
 </div>
 
 <details class="card" id="inputCard">
-  <summary><h2>Guitar input (GPIO34)</h2></summary>
+  <summary><h2 data-i18n="guitarInput">Guitar input (GPIO34)</h2></summary>
   <canvas id="scope"></canvas>
-  <p class="hint" id="adcStat">Waiting for samples&hellip;</p>
-  <div class="row"><span>Status</span><b class="chip" id="adcState">&ndash;</b></div>
-  <div class="row"><span>Zoom to signal</span><label class="sw"><input type="checkbox" id="zoom" data-local checked><i></i></label></div>
-  <div class="row"><span>Test tone on GPIO26</span><label class="sw"><input type="checkbox" id="tone" data-local><i></i></label></div>
-  <p class="hint">Loopback test: jumper GPIO26 to GPIO34 with nothing else on GPIO34. Remove the jumper before wiring the buffer circuit.</p>
+  <p class="hint" id="adcStat" data-i18n="waitingSamples">Waiting for samples&hellip;</p>
+  <div class="row"><span data-i18n="status">Status</span><b class="chip" id="adcState">&ndash;</b></div>
+  <div class="row"><span data-i18n="zoomSignal">Zoom to signal</span><label class="sw"><input type="checkbox" id="zoom" data-local checked><i></i></label></div>
 </details>
 
 <div class="card">
-  <h2>Output</h2>
-  <div class="row"><span>Power</span><label class="sw"><input type="checkbox" id="power"><i></i></label></div>
-  <div class="row"><span>Brightness</span><input type="range" id="brightness" min="0" max="255"></div>
-  <div class="row"><span>Effect</span>
+  <h2 data-i18n="output">Output</h2>
+  <div class="row"><span data-i18n="power">Power</span><label class="sw"><input type="checkbox" id="power"><i></i></label></div>
+  <div class="row"><span data-i18n="brightness">Brightness</span><input type="range" id="brightness" min="0" max="255"></div>
+  <div class="row"><span data-i18n="effect">Effect</span>
     <select id="mode">
-      <optgroup label="Ambient">
-        <option value="0">Static color</option>
-        <option value="1">Rainbow</option>
-        <option value="2">Breathing</option>
-        <option value="9">Twinkle</option>
-        <option value="10">Scanner</option>
-        <option value="11">Ocean</option>
-        <option value="12">Lava</option>
+      <optgroup label="Ambient" data-i18n-label="ambient">
+        <option value="0" data-i18n="staticColorMode">Static color</option>
+        <option value="1" data-i18n="rainbow">Rainbow</option>
+        <option value="2" data-i18n="breathing">Breathing</option>
+        <option value="9" data-i18n="twinkle">Twinkle</option>
+        <option value="10" data-i18n="scanner">Scanner</option>
+        <option value="11" data-i18n="ocean">Ocean</option>
+        <option value="12" data-i18n="lava">Lava</option>
       </optgroup>
-      <optgroup label="Whole strip (audio)">
-        <option value="3">VU meter</option>
-        <option value="4">Pitch color</option>
-        <option value="15">Center VU</option>
-        <option value="13">Peak flash</option>
-        <option value="14">Sustain</option>
-        <option value="16">Fire</option>
+      <optgroup label="Whole strip (audio)" data-i18n-label="wholeAudio">
+        <option value="3" data-i18n="vuMeter">VU meter</option>
+        <option value="4" data-i18n="pitchColor">Pitch color</option>
+        <option value="15" data-i18n="centerVu">Center VU</option>
+        <option value="13" data-i18n="peakFlash">Peak flash</option>
+        <option value="14" data-i18n="sustain">Sustain</option>
+        <option value="16" data-i18n="fire">Fire</option>
       </optgroup>
-      <optgroup label="Moving along strip (audio)">
-        <option value="5">Pitch position</option>
-        <option value="6">Pitch direction</option>
-        <option value="7">Note flow</option>
-        <option value="8">Ripple</option>
-        <option value="17">Sparkle</option>
-        <option value="18">Comet</option>
-        <option value="19">Step chase</option>
+      <optgroup label="Moving along strip (audio)" data-i18n-label="movingAudio">
+        <option value="5" data-i18n="pitchPosition">Pitch position</option>
+        <option value="6" data-i18n="pitchDirection">Pitch direction</option>
+        <option value="7" data-i18n="noteFlow">Note flow</option>
+        <option value="8" data-i18n="ripple">Ripple</option>
+        <option value="17" data-i18n="sparkle">Sparkle</option>
+        <option value="18" data-i18n="comet">Comet</option>
+        <option value="19" data-i18n="stepChase">Step chase</option>
       </optgroup>
     </select></div>
   <p class="hint" id="desc"></p>
-  <div class="row"><span>Speed</span><input type="range" id="speed" min="1" max="100"></div>
-  <div class="row"><span>Trail</span><input type="range" id="trail" min="1" max="100"></div>
-  <div class="row"><span>Static color</span><input type="color" id="staticColor"></div>
+  <div class="row"><span data-i18n="speed">Speed</span><input type="range" id="speed" min="1" max="100"></div>
+  <div class="row"><span data-i18n="trail">Trail</span><input type="range" id="trail" min="1" max="100"></div>
+  <div class="row"><span data-i18n="staticColor">Static color</span><input type="color" id="staticColor"></div>
 </div>
 
 <div class="card">
-  <h2>Note &rarr; color</h2>
-  <p class="hint">One color per note name, any octave. Used by every audio effect.</p>
+  <h2 data-i18n="noteColor">Note &rarr; color</h2>
+  <p class="hint" data-i18n="noteColorHint">One color per note name, any octave. Used by every audio effect.</p>
   <div class="notes" id="notes"></div>
 </div>
 
 <div class="card">
-  <h2>Pitch &rarr; position</h2>
-  <p class="hint">Which notes land at each end of the strip. Used by Pitch position and Ripple.</p>
-  <div class="row"><span>Lowest note</span><select id="pitchLow"></select></div>
-  <div class="row"><span>Highest note</span><select id="pitchHigh"></select></div>
-  <div class="row"><span>Reverse direction</span><label class="sw"><input type="checkbox" id="reverse"><i></i></label></div>
+  <h2 data-i18n="pitchPositionTitle">Pitch &rarr; position</h2>
+  <p class="hint" data-i18n="pitchRangeHint">Which notes land at each end of the strip. Used by Pitch position and Ripple.</p>
+  <div class="row"><span data-i18n="lowestNote">Lowest note</span><select id="pitchLow"></select></div>
+  <div class="row"><span data-i18n="highestNote">Highest note</span><select id="pitchHigh"></select></div>
+  <div class="row"><span data-i18n="reverseDirection">Reverse direction</span><label class="sw"><input type="checkbox" id="reverse"><i></i></label></div>
 </div>
 
 <div class="card">
-  <h2>Audio</h2>
-  <div class="row"><span>Source</span>
-    <select id="source">
-      <option value="0">Simulated guitar</option>
-      <option value="1">Guitar input (GPIO34)</option>
-    </select></div>
-  <div class="row"><span>Level</span><div class="meter"><i id="meter"></i></div><b class="dot" id="attackDot" title="attack"></b></div>
-  <div class="row"><span>Pitch</span><b id="pitchNow">&ndash;</b></div>
+  <h2 data-i18n="audio">Audio</h2>
+  <div class="row"><span data-i18n="level">Level</span><div class="meter"><i id="meter"></i></div><b class="dot" id="attackDot" title="attack"></b></div>
+  <div class="row"><span data-i18n="pitch">Pitch</span><b id="pitchNow">&ndash;</b></div>
   <p class="hint" id="audioStat">&ndash;</p>
-  <div class="row"><span>Noise gate<small id="gateDbV"></small></span><input type="range" id="gateDb" min="-80" max="-10"></div>
-  <div class="row"><span>Full scale<small id="fullDbV"></small></span><input type="range" id="fullDb" min="-40" max="0"></div>
-  <div class="row"><span>Release<small id="releaseMsV"></small></span><input type="range" id="releaseMs" min="20" max="1000" step="10"></div>
-  <div class="row"><span>Attack threshold<small id="attackDbV"></small></span><input type="range" id="attackDb" min="2" max="30"></div>
-  <div class="row"><span>Pitch confidence<small id="pitchConfV"></small></span><input type="range" id="pitchConf" min="50" max="99"></div>
-  <p class="hint">Noise gate: anything quieter counts as silence. Full scale: this loud lights every LED. Release: how fast the level falls. Attack threshold: how sharp a jump counts as a pick; lower is more sensitive. Pitch confidence: how clean a note must be before its pitch is used; lower accepts messier notes.</p>
-</div>
-
-<div class="card">
-  <h2>Simulated guitar</h2>
-  <p class="hint">Used when Source is Simulated guitar. Auto-play picks notes with varied strength, slides and rests. Turn it off to pick a note yourself.</p>
-  <div class="row"><span>Auto-play</span><label class="sw"><input type="checkbox" id="testAuto"><i></i></label></div>
-  <div class="row"><span>Pick strength</span><input type="range" id="testLevel" min="0" max="100"></div>
-  <div class="row"><span>Note</span><select id="testNote"></select></div>
-  <div class="row"><span>Pick</span><button id="pluck">Pluck</button></div>
+  <div class="row"><span data-i18n="calibrateNoise">Noise floor calibration</span><button id="calibrate" data-i18n="calibrate">Calibrate</button></div>
+  <p class="hint" data-i18n="calibrationHint">Mute the strings and calibrate in a quiet room.</p>
+  <p class="hint" id="calibrationStatus"></p>
+  <div class="row"><span><span data-i18n="noiseGate">Noise gate</span><small id="gateDbV"></small></span><input type="range" id="gateDb" min="-80" max="-10"></div>
+  <div class="row"><span><span data-i18n="fullScale">Full scale</span><small id="fullDbV"></small></span><input type="range" id="fullDb" min="-40" max="0"></div>
+  <div class="row"><span><span data-i18n="release">Release</span><small id="releaseMsV"></small></span><input type="range" id="releaseMs" min="20" max="1000" step="10"></div>
+  <div class="row"><span><span data-i18n="attackThreshold">Attack threshold</span><small id="attackDbV"></small></span><input type="range" id="attackDb" min="2" max="30"></div>
+  <div class="row"><span><span data-i18n="pitchConfidence">Pitch confidence</span><small id="pitchConfV"></small></span><input type="range" id="pitchConf" min="50" max="99"></div>
+  <p class="hint" data-i18n="audioHint">Noise gate: anything quieter counts as silence. Full scale: this loud lights every LED. Release: how fast the level falls. Attack threshold: how sharp a jump counts as a pick; lower is more sensitive. Pitch confidence: how clean a note must be before its pitch is used; lower accepts messier notes.</p>
 </div>
 
 <div class="btns">
-  <button class="ghost" id="reset">Reset defaults</button>
-  <button id="save">Apply now</button>
+  <button class="ghost" id="reset" data-i18n="resetDefaults">Reset defaults</button>
+  <button id="save" data-i18n="applyNow">Apply now</button>
 </div>
 
 <script>
+const I18N={
+ en:{language:"Language",tuner:"Tuner",tunerOnLeds:"Tuner on the LEDs",playSingleNote:"Play a single note",inTune:"In tune",sharp:"sharp",flat:"flat",tunerHint:"In tune: the two center LEDs turn green.",connecting:"connecting…",live:"Live",presets:"Presets",guitarInput:"Guitar input (GPIO34)",waitingSamples:"Waiting for samples…",status:"Status",zoomSignal:"Zoom to signal",output:"Output",power:"Power",brightness:"Brightness",effect:"Effect",ambient:"Ambient",wholeAudio:"Whole strip (audio)",movingAudio:"Moving along strip (audio)",staticColorMode:"Static color",rainbow:"Rainbow",breathing:"Breathing",twinkle:"Twinkle",scanner:"Scanner",ocean:"Ocean",lava:"Lava",vuMeter:"VU meter",pitchColor:"Pitch color",centerVu:"Center VU",peakFlash:"Peak flash",sustain:"Sustain",fire:"Fire",pitchPosition:"Pitch position",pitchDirection:"Pitch direction",noteFlow:"Note flow",ripple:"Ripple",sparkle:"Sparkle",comet:"Comet",stepChase:"Step chase",speed:"Speed",trail:"Trail",staticColor:"Static color",noteColor:"Note → color",noteColorHint:"One color per note name, any octave. Used by every audio effect.",pitchPositionTitle:"Pitch → position",pitchRangeHint:"Which notes land at each end of the strip. Used by Pitch position and Ripple.",lowestNote:"Lowest note",highestNote:"Highest note",reverseDirection:"Reverse direction",audio:"Audio",level:"Level",pitch:"Pitch",noiseGate:"Noise gate",calibrateNoise:"Noise floor calibration",calibrate:"Calibrate",calibrationHint:"Mute the strings and calibrate in a quiet room.",calibrating:"Measuring noise",calibrationDone:"Calibration complete",calibrationFailed:"Calibration failed; check the input and try again.",fullScale:"Full scale",release:"Release",attackThreshold:"Attack threshold",pitchConfidence:"Pitch confidence",audioHint:"Noise gate: anything quieter counts as silence. Full scale: this loud lights every LED. Release: how fast the level falls. Attack threshold: how sharp a jump counts as a pick; lower is more sensitive. Pitch confidence: how clean a note must be before its pitch is used; lower accepts messier notes.",resetDefaults:"Reset defaults",applyNow:"Apply now",connected:"connected",applied:"applied",connectionFailed:"connection failed",offline:"offline",defaultsRestored:"defaults restored",waiting:"Waiting for samples…",dc:"DC",pp:"p-p",rms:"RMS",rate:"sample rate",crossings:"crossings/s",adcNotRunning:"ADC not running",clipping:"ADC rail",adcRail:"near ADC rail",outOfRange:"Outside accurate range",biasOff:"Input bias not detected (~1.65 V expected)",noSignal:"No signal",noiseGateConfirm:"Reset all LED settings to defaults?",preset:"Preset",attack:"attack",onset:"onset",attacks:"attacks",leds:"LEDs"},
+ tr:{language:"Dil",tuner:"Akort aleti",tunerOnLeds:"LED’lerde akort göstergesi",playSingleNote:"Tek bir tel çalın",inTune:"Akortta",sharp:"tiz",flat:"pes",tunerHint:"Akort yakalandığında ortadaki iki LED yeşil yanar.",connecting:"bağlanıyor…",live:"Canlı",presets:"Hazır ayarlar",guitarInput:"Gitar girişi (GPIO34)",waitingSamples:"Örnekler bekleniyor…",status:"Durum",zoomSignal:"Sinyale yakınlaştır",output:"Çıkış",power:"Güç",brightness:"Parlaklık",effect:"Efekt",ambient:"Ortam",wholeAudio:"Tüm şerit (ses)",movingAudio:"Şerit boyunca hareket (ses)",staticColorMode:"Sabit renk",rainbow:"Gökkuşağı",breathing:"Nefes alma",twinkle:"Yıldız parıltısı",scanner:"Tarayıcı",ocean:"Okyanus",lava:"Lav",vuMeter:"VU seviyesi",pitchColor:"Nota rengi",centerVu:"Ortadan VU",peakFlash:"Tepe flaşı",sustain:"Sürdürme",fire:"Ateş",pitchPosition:"Nota konumu",pitchDirection:"Nota yönü",noteFlow:"Nota akışı",ripple:"Dalga",sparkle:"Kıvılcım",comet:"Kuyruklu yıldız",stepChase:"Adımlı takip",speed:"Hız",trail:"İz",staticColor:"Sabit renk",noteColor:"Nota → renk",noteColorHint:"Her nota adı için bir renk; oktavdan bağımsızdır. Tüm ses efektlerinde kullanılır.",pitchPositionTitle:"Nota → konum",pitchRangeHint:"Şeridin başında ve sonunda hangi notaların olacağını seçin. Nota konumu ve Dalga efektlerinde kullanılır.",lowestNote:"En düşük nota",highestNote:"En yüksek nota",reverseDirection:"Yönü ters çevir",audio:"Ses",level:"Seviye",pitch:"Nota",noiseGate:"Gürültü eşiği",calibrateNoise:"Gürültü tabanını kalibre et",calibrate:"Kalibre et",calibrationHint:"Tellere dokunmayın ve sessiz bir ortamda kalibrasyon yapın.",calibrating:"Gürültü ölçülüyor",calibrationDone:"Kalibrasyon tamamlandı",calibrationFailed:"Kalibrasyon başarısız; girişi kontrol edip tekrar deneyin.",fullScale:"Tam seviye",release:"Sönümleme",attackThreshold:"Vuruş eşiği",pitchConfidence:"Nota güveni",audioHint:"Gürültü eşiğinin altı sessizlik sayılır. Tam seviye, tüm LED'leri yakacak ses düzeyidir. Sönümleme, seviye düşünce LED'lerin ne kadar hızlı söneceğini belirler. Vuruş eşiği düşerse algılama hassaslaşır. Nota güveni düşerse daha bozuk sinyallerin notası da kabul edilir.",resetDefaults:"Varsayılanları sıfırla",applyNow:"Uygula",connected:"bağlandı",applied:"uygulandı",connectionFailed:"bağlantı kurulamadı",offline:"çevrimdışı",defaultsRestored:"varsayılanlar yüklendi",waiting:"Örnekler bekleniyor…",dc:"DC",pp:"tepeden tepeye",rms:"RMS",rate:"örnekleme",crossings:"geçiş/s",adcNotRunning:"ADC çalışmıyor",clipping:"ADC sınırında",adcRail:"ADC sınırına yakın",outOfRange:"Hassas ölçüm aralığı dışında",biasOff:"Bias görünmüyor (beklenen ~1,65 V)",noSignal:"Sinyal yok",noiseGateConfirm:"Tüm LED ayarları varsayılanlara sıfırlansın mı?",preset:"Hazır ayar",attack:"vuruş",onset:"atak",attacks:"vuruş",leds:"LED'ler"}
+};
+const PRESET_NAMES={en:["Classic VU","Rainbow notes","Melody trail","Slide","Blues","Stage","Metal","Chill","Party","Campfire","Night ocean","Strobe","Fireworks","Rhythm","Starry night"],tr:["Klasik VU","Gökkuşağı notaları","Melodi izi","Kaydırma","Blues","Sahne","Metal","Sakin","Parti","Kamp ateşi","Gece okyanusu","Stroboskop","Havai fişek","Ritim","Yıldızlı gece"]};
+const DESC={
+ en:["One color on every LED.","Rainbow scrolling along the strip.","Static color slowly fading in and out.","Number of lit LEDs follows how hard you play.","Whole strip switches to the color of the current note.","A dot sits where the note falls between the lowest and highest note, leaving a trail as you move.","Bands travel up the strip as pitch rises and down as it falls. Holds still on a steady note.","Each note's color enters at one end and scrolls along, showing what you just played.","Each pick sends pulses outward from the note's position.","Random LEDs light in the static color and fade, like stars. Speed: how many. Trail: how long they glow.","One dot in the static color sweeps end to end with a fading tail.","Blues and greens drifting slowly along the strip.","Reds and oranges drifting slowly along the strip.","VU meter, plus a white flash on every pick.","Whole strip in the note color: bright on a pick, follows the ringing note, then fades. Trail: fade time.","Level bar grows from the middle out to both ends.","Flames rise from the start of the strip; playing and picks feed the fire. Trail: flame height.","Each pick lights random LEDs in the note color; harder picks, more sparks.","Each pick launches a comet in the note color; harder picks fly faster.","A block of 4 LEDs steps along the strip on every pick."],
+ tr:["Tüm LED'lerde tek renk.","Gökkuşağı şerit boyunca akar.","Sabit renk yavaşça yanıp söner.","Yanan LED sayısı çalma şiddetini gösterir.","Tüm şerit çalınan notanın rengine döner.","Nota, en düşük ve en yüksek nota arasındaki konumunda bir nokta olarak görünür ve hareket ettikçe iz bırakır.","Nota yükseldikçe ışık bantları şeritte yukarı, alçaldıkça aşağı gider; nota sabitken durur.","Her notanın rengi şeridin bir ucundan girip ilerler; çaldığınız notaları gösterir.","Her tel çekişinde nota konumundan dışarı dalgalar yayılır.","Rastgele LED'ler yıldızlar gibi sabit renkte yanıp söner. Hız: yıldız sayısı. İz: parıltı süresi.","Sabit renkte bir nokta, soluk bir iz bırakarak şeridin başından sonuna tarar.","Mavi ve yeşiller şerit boyunca yavaşça akar.","Kırmızı ve turuncular şerit boyunca yavaşça akar.","VU seviyesi ve her tel çekişinde beyaz flaş.","Tüm şerit nota renginde parlar, çalınan notayı takip eder ve söner. İz ayarı sönme süresidir.","Seviye çubuğu ortadan iki uca doğru büyür.","Şeridin başında alevler yükselir; çalma ve tel çekişleri ateşi besler. İz ayarı alev yüksekliğidir.","Her tel çekişi nota renginde rastgele kıvılcımlar üretir; sert çekiş daha çok kıvılcım verir.","Her tel çekişi nota renginde bir kuyruklu yıldız başlatır; sert çekiş daha hızlı uçurur.","Dört LED'lik bir blok her tel çekişinde şerit boyunca ilerler."]
+};
+let language=localStorage.getItem("guitarRgbLanguage")||(navigator.language.toLowerCase().startsWith("tr")?"tr":"en");
+if(language!=="tr"&&language!=="en")language="en";
+const t=k=>I18N[language][k]||I18N.en[k]||k;
+function applyLanguage(){
+  document.documentElement.lang=language;
+  document.querySelectorAll("[data-i18n]").forEach(el=>{const k=el.dataset.i18n;if(I18N[language][k])el.textContent=t(k);});
+  document.querySelectorAll("[data-i18n-label]").forEach(el=>{el.label=t(el.dataset.i18nLabel);});
+  $("language").value=language;
+  $("language").setAttribute("aria-label",t("language"));
+  $("attackDot").title=t("attack");
+  const statusText=$("stat").textContent;
+  const stateKey=["connecting","connected","applied","connectionFailed","offline","defaultsRestored"].find(k=>statusText===I18N.en[k]||statusText===I18N.tr[k]);
+  if(stateKey)$("stat").textContent=t(stateKey);
+  const presetPrefix=[I18N.en.preset+": ",I18N.tr.preset+": "].find(prefix=>statusText.startsWith(prefix));
+  if(presetPrefix){const i=PRESET_NAMES.en.indexOf(statusText.slice(presetPrefix.length));if(i>=0)$("stat").textContent=t("preset")+": "+PRESET_NAMES[language][i];}
+  const error=statusText.match(/^(?:error |Hata )(\d+)$/);
+  if(error)$("stat").textContent=(language==="tr"?"Hata ":"error ")+error[1];
+  document.querySelectorAll("#presets button").forEach((b,i)=>b.textContent=PRESET_NAMES[language][i]||b.textContent);
+  desc();
+}
 const NOTES=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
-const DESC=[
-  "One color on every LED.",
-  "Rainbow scrolling along the strip.",
-  "Static color slowly fading in and out.",
-  "Number of lit LEDs follows how hard you play.",
-  "Whole strip switches to the color of the current note.",
-  "A dot sits where the note falls between the lowest and highest note, leaving a trail as you move.",
-  "Bands travel up the strip as pitch rises and down as it falls. Holds still on a steady note.",
-  "Each note's color enters at one end and scrolls along, showing what you just played.",
-  "Each pick sends pulses outward from the note's position.",
-  "Random LEDs light in the static color and fade, like stars. Speed: how many. Trail: how long they glow.",
-  "One dot in the static color sweeps end to end with a fading tail.",
-  "Blues and greens drifting slowly along the strip.",
-  "Reds and oranges drifting slowly along the strip.",
-  "VU meter, plus a white flash on every pick.",
-  "Whole strip in the note color: bright on a pick, follows the ringing note, then fades. Trail: fade time.",
-  "Level bar grows from the middle out to both ends.",
-  "Flames rise from the start of the strip; playing and picks feed the fire. Trail: flame height.",
-  "Each pick lights random LEDs in the note color; harder picks, more sparks.",
-  "Each pick launches a comet in the note color; harder picks fly faster.",
-  "A block of 4 LEDs steps along the strip on every pick."
-];
-// Which of Speed (s), Trail (t) and Static color (c) each effect uses, by effect number.
 const USES=["c","s","sc","","","t","st","st","st","stc","stc","s","s","","tc","","t","tc","stc","tc"];
+// Which of Speed (s), Trail (t) and Static color (c) each effect uses, by effect number.
 const $=id=>document.getElementById(id);
 const name=m=>NOTES[m%12]+(Math.floor(m/12)-1);
+const heldUntil={};
+const hold=id=>heldUntil[id]=Date.now()+800;
+const held=id=>(heldUntil[id]||0)>Date.now();
+
+function showTuner(d){
+  if(!held("tunerOn"))$("tunerOn").checked=!!d.tuner;
+  $("tunerView").hidden=!d.tuner;
+  if(!d.tuner)return;
+  const note=$("tNote"),cents=$("tCents"),needle=$("tNeedle");
+  if(d.note<0){
+    note.textContent="–";note.classList.remove("in");
+    cents.textContent=t("playSingleNote");needle.style.display="none";return;
+  }
+  const offset=Math.max(-50,Math.min(50,d.cents));
+  const inTune=Math.abs(d.cents)<=3;
+  note.textContent=name(d.note);note.classList.toggle("in",inTune);
+  cents.textContent=inTune?t("inTune"):`${d.cents>0?"+":""}${Math.round(d.cents)} cents · ${d.cents>0?t("sharp"):t("flat")}`;
+  needle.style.display="block";needle.style.left=(50+offset)+"%";
+}
 const range=(a,b)=>{let s="";for(let m=a;m<=b;m++)s+=`<option value="${m}">${name(m)}</option>`;return s;};
 let timer=null;
 
@@ -207,12 +250,10 @@ $("strip").innerHTML="<b></b>".repeat(16);
 $("notes").innerHTML=NOTES.map((n,i)=>`<label class="note"><input type="color" data-note="${i}">${n}</label>`).join("");
 $("pitchLow").innerHTML=range(28,95);
 $("pitchHigh").innerHTML=range(29,96);
-$("testNote").innerHTML='<option value="-1">none</option>'+range(28,96);
-
 // Effect description, and dim the rows the effect ignores.
 function desc(){
   const m=+$("mode").value, u=USES[m]||"";
-  $("desc").textContent=DESC[m]||"";
+  $("desc").textContent=DESC[language][m]||"";
   $("speed").closest(".row").classList.toggle("dim",!u.includes("s"));
   $("trail").closest(".row").classList.toggle("dim",!u.includes("t"));
   $("staticColor").closest(".row").classList.toggle("dim",!u.includes("c"));
@@ -229,15 +270,11 @@ function fill(c){
   $("pitchLow").value=c.pitchLow;
   $("pitchHigh").value=c.pitchHigh;
   $("reverse").checked=c.reverse;
-  $("source").value=c.source;
   $("gateDb").value=c.gateDb;
   $("fullDb").value=c.fullDb;
   $("releaseMs").value=c.releaseMs;
   $("attackDb").value=c.attackDb;
   $("pitchConf").value=c.pitchConf;
-  $("testAuto").checked=c.test.auto;
-  $("testLevel").value=Math.round(c.test.level*100);
-  $("testNote").value=c.test.note;
   desc();
   labels();
 }
@@ -256,9 +293,8 @@ function collect(){
     speed:+$("speed").value, trail:+$("trail").value, staticColor:$("staticColor").value,
     noteColors:[...document.querySelectorAll("[data-note]")].map(el=>el.value),
     pitchLow:+$("pitchLow").value, pitchHigh:+$("pitchHigh").value, reverse:$("reverse").checked,
-    source:+$("source").value, gateDb:+$("gateDb").value, fullDb:+$("fullDb").value,
+    gateDb:+$("gateDb").value, fullDb:+$("fullDb").value,
     releaseMs:+$("releaseMs").value, attackDb:+$("attackDb").value, pitchConf:+$("pitchConf").value,
-    test:{auto:$("testAuto").checked, level:+$("testLevel").value/100, note:+$("testNote").value}
   };
 }
 
@@ -267,8 +303,8 @@ function status(t){$("stat").textContent=t;}
 async function send(){
   try{
     const r=await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(collect())});
-    status(r.ok?"applied":"error "+r.status);
-  }catch(e){status("offline");}
+    status(r.ok?t("applied"):(language==="tr"?"Hata ":"error ")+r.status);
+  }catch(e){status(t("offline"));}
 }
 function queue(){clearTimeout(timer);timer=setTimeout(send,120);}
 
@@ -287,6 +323,7 @@ function fixDb(t){
 }
 
 function onEdit(e){
+  if(e.target.id==="language")return;
   if(e.target.dataset&&"local" in e.target.dataset)return;   // UI-only controls, not settings
   if(e.target===$("pitchLow")||e.target===$("pitchHigh"))fixRange(e.target);
   if(e.target===$("gateDb")||e.target===$("fullDb"))fixDb(e.target);
@@ -297,15 +334,15 @@ function onEdit(e){
 }
 
 async function load(){
-  try{fill(await (await fetch("/api/config")).json());status("connected");}
-  catch(e){status("connection failed");}
+  try{fill(await (await fetch("/api/config")).json());status(t("connected"));}
+  catch(e){status(t("connectionFailed"));}
 }
 
 // Presets: one button each. Applying one refreshes every control.
 async function loadPresets(){
   try{
     const d=await (await fetch("/api/presets")).json();
-    $("presets").innerHTML=d.presets.map((n,i)=>`<button data-i="${i}">${n}</button>`).join("");
+    $("presets").innerHTML=d.presets.map((n,i)=>`<button data-i="${i}">${PRESET_NAMES[language][i]||n}</button>`).join("");
   }catch(e){}
 }
 $("presets").onclick=async e=>{
@@ -317,8 +354,8 @@ $("presets").onclick=async e=>{
     if(!r.ok)throw new Error(r.status);
     fill(await r.json());
     document.querySelectorAll("#presets button").forEach(x=>x.classList.toggle("on",x===b));
-    status("Preset: "+b.textContent);
-  }catch(err){status("offline");}
+    status(t("preset")+": "+b.textContent);
+  }catch(err){status(t("offline"));}
 };
 
 // Mirror the real LEDs and the audio level while the page is visible.
@@ -330,13 +367,14 @@ async function poll(){
       if(s.children.length!==d.leds.length)s.innerHTML="<b></b>".repeat(d.leds.length);
       d.leds.forEach((h,i)=>{const b=s.children[i];b.style.background=h;b.style.boxShadow=`0 0 8px ${h}`;});
       $("meter").style.width=(d.level*100).toFixed(0)+"%";
-      $("audioStat").textContent=`${d.db.toFixed(1)} dB · onset ${d.rise.toFixed(1)} dB · ${d.attacks} attacks`;
+      $("audioStat").textContent=`${d.db.toFixed(1)} dB · ${t("onset")} ${d.rise.toFixed(1)} dB · ${d.attacks} ${t("attacks")}`;
       $("pitchNow").textContent=d.note>=0
         ?`${name(d.note)} ${d.cents>=0?"+":""}${Math.round(d.cents)}¢ · ${Math.round(d.conf*100)}%`:"–";
       if(lastAttacks!==null&&d.attacks!==lastAttacks){
         const a=$("attackDot");a.classList.add("on");setTimeout(()=>a.classList.remove("on"),150);
       }
       lastAttacks=d.attacks;
+      showTuner(d);
     }catch(e){}
   }
   setTimeout(poll,150);
@@ -366,16 +404,15 @@ function drawAdc(d){
     s.forEach((v,i)=>{const x=i/(s.length-1)*W;i?g.lineTo(x,y(v)):g.moveTo(x,y(v));});
     g.stroke();
   }
-  $("adcStat").textContent=`DC ${d.dc.toFixed(3)} V · p-p ${d.p2p.toFixed(3)} V · RMS ${d.rms.toFixed(3)} V · `+
-    `${(d.rate/1000).toFixed(2)} kHz · ${d.zc.toFixed(0)} crossings/s · ${(s.length/Math.max(d.rate,1)*1000).toFixed(0)} ms shown`;
+  $("adcStat").textContent=`${t("dc")} ${d.dc.toFixed(3)} V · ${t("pp")} ${d.p2p.toFixed(3)} V · ${t("rms")} ${d.rms.toFixed(3)} V · `+
+    `${(d.rate/1000).toFixed(2)} kHz · ${d.zc.toFixed(0)} ${t("crossings")} · ${t("adcRail")} ${d.clip} · ${t("outOfRange")} ${d.out} · ${(s.length/Math.max(d.rate,1)*1000).toFixed(0)} ms`;
   let st="OK",cls="ok";
-  if(!d.running){st="ADC not running";cls="bad";}
-  else if(d.clip>0){st=`Clipping (${d.clip} samples)`;cls="bad";}
-  else if(d.tone){st="Test tone";cls="info";}
-  else if(d.dc<1.4||d.dc>1.9){st="Bias off (expect ~1.65 V)";cls="bad";}
-  else if(d.p2p<0.02){st="No signal";cls="info";}
+  if(!d.running){st=t("adcNotRunning");cls="bad";}
+  else if(d.dc<1.4||d.dc>1.9){st=t("biasOff");cls="info";}
+  else if(d.clip>0){st=`${t("clipping")} (${d.clip})`;cls="bad";}
+  else if(d.out>0){st=t("outOfRange");cls="info";}
+  else if(d.p2p<0.02){st=t("noSignal");cls="info";}
   const c=$("adcState");c.textContent=st;c.className="chip "+cls;
-  $("tone").checked=d.tone;
 }
 async function pollAdc(){
   if(!document.hidden&&$("inputCard").open){
@@ -384,15 +421,40 @@ async function pollAdc(){
   setTimeout(pollAdc,200);
 }
 
+$("language").addEventListener("change",e=>{language=e.target.value;localStorage.setItem("guitarRgbLanguage",language);applyLanguage();});
+applyLanguage();
 document.addEventListener("input",onEdit);
 document.addEventListener("change",onEdit);
-$("tone").onchange=e=>fetch("/api/tone?on="+(e.target.checked?1:0),{method:"POST"}).catch(()=>status("offline"));
+async function calibrateNoise(){
+  const button=$("calibrate"),out=$("calibrationStatus");
+  button.disabled=true;out.textContent=t("calibrating");
+  try{
+    const start=await fetch("/api/calibrate",{method:"POST"});
+    if(!start.ok){
+      const err=await start.json();
+      out.textContent=t("calibrationFailed");
+      button.disabled=false;return;
+    }
+    await pollCalibration();
+  }catch(e){out.textContent=t("calibrationFailed");button.disabled=false;}
+}
+async function pollCalibration(){
+  const button=$("calibrate"),out=$("calibrationStatus");
+  try{
+    const c=await (await fetch("/api/calibrate")).json();
+    if(c.active){out.textContent=`${t("calibrating")} (${c.windows}/${c.total})`;setTimeout(pollCalibration,250);return;}
+    if(c.done){out.textContent=`${t("calibrationDone")} · ${t("noiseGate")}: ${c.gateDb} dB`;fill(await (await fetch("/api/config")).json());}
+    else out.textContent=t("calibrationFailed");
+  }catch(e){out.textContent=t("calibrationFailed");}
+  button.disabled=false;
+}
+$("calibrate").onclick=calibrateNoise;
+$("tunerOn").onchange=e=>{hold("tunerOn");fetch("/api/tuner?on="+(e.target.checked?1:0),{method:"POST"}).catch(()=>status(t("offline")));};
 $("save").onclick=send;
-$("pluck").onclick=()=>fetch("/api/pluck",{method:"POST"}).catch(()=>status("offline"));
 $("reset").onclick=async()=>{
-  if(!confirm("Reset all LED settings to defaults?"))return;
-  try{fill(await (await fetch("/api/reset",{method:"POST"})).json());status("defaults restored");}
-  catch(e){status("offline");}
+  if(!confirm(t("noiseGateConfirm")))return;
+  try{fill(await (await fetch("/api/reset",{method:"POST"})).json());status(t("defaultsRestored"));}
+  catch(e){status(t("offline"));}
 };
 load();
 loadPresets();
@@ -414,7 +476,12 @@ static void handlePostConfig() {
     ConfigStore::requestSave();
     server.send(200, "application/json", "{\"ok\":true}");
   } else {
-    server.send(400, "application/json", String("{\"ok\":false,\"error\":\"") + err + "\"}");
+    JsonDocument doc;
+    doc["ok"] = false;
+    doc["error"] = err;
+    String body;
+    serializeJson(doc, body);
+    server.send(400, "application/json", body);
   }
 }
 
@@ -456,15 +523,15 @@ static void handleLeds() {
   }
   const AudioDsp::Snapshot d = AudioDsp::snapshot();
   snprintf(b, sizeof(b),
-           "],\"level\":%.3f,\"db\":%.1f,\"rise\":%.1f,\"attacks\":%u,\"note\":%d,\"cents\":%.1f,\"conf\":%.2f}",
-           d.level, d.db, d.rise, (unsigned)d.attacks, d.pitchValid ? d.note : -1, d.cents, d.confidence);
+           "],\"level\":%.3f,\"db\":%.1f,\"rise\":%.1f,\"attacks\":%u,\"note\":%d,\"cents\":%.1f,\"conf\":%.2f,\"tuner\":%s}",
+           d.level, d.db, d.rise, (unsigned)d.attacks, d.pitchValid ? d.note : -1, d.cents, d.confidence, TunerMode::active() ? "true" : "false");
   out += b;
   server.send(200, "application/json", out);
 }
 
-static void handlePluck() {
-  GuitarSynth::pluck();
-  server.send(200, "application/json", "{\"ok\":true}");
+static void handleTuner() {
+  TunerMode::setActive(server.arg("on") == "1");
+  server.send(200, "application/json", TunerMode::active() ? "{\"tuner\":true}" : "{\"tuner\":false}");
 }
 
 static void handleAdc() {
@@ -477,10 +544,11 @@ static void handleAdc() {
   char b[300];
   snprintf(b, sizeof(b),
            "{\"running\":%s,\"rate\":%.1f,\"dc\":%.4f,\"min\":%.4f,\"max\":%.4f,\"p2p\":%.4f,"
-           "\"rms\":%.4f,\"clip\":%u,\"zc\":%.1f,\"lo\":%u,\"hi\":%u,\"tone\":%s,\"s\":[",
+           "\"rms\":%.4f,\"rmsDb\":%.1f,\"clip\":%u,\"out\":%u,\"updated\":%u,"
+           "\"zc\":%.1f,\"lo\":%u,\"hi\":%u,\"s\":[",
            a.running ? "true" : "false", a.sampleRate, a.dcV, a.minV, a.maxV, a.p2pV,
-           a.rmsV, (unsigned)a.clipped, a.zeroCrossHz, a.rawLo, a.rawHi,
-           TestTone::active() ? "true" : "false");
+           a.rmsV, a.rmsDb, (unsigned)a.clipped, (unsigned)a.outOfRange, (unsigned)a.updatedAtMs,
+           a.zeroCrossHz, a.rawLo, a.rawHi);
   out += b;
   for (size_t i = 0; i < n; i++) {
     if (i) out += ',';
@@ -490,9 +558,67 @@ static void handleAdc() {
   server.send(200, "application/json", out);
 }
 
-static void handleTone() {
-  TestTone::set(server.arg("on") == "1");
-  server.send(200, "application/json", TestTone::active() ? "{\"tone\":true}" : "{\"tone\":false}");
+static void handleStartNoiseCalibration() {
+  if (!AudioInput::stats().running) {
+    server.send(409, "application/json", "{\"ok\":false,\"error\":\"input_unavailable\"}");
+    return;
+  }
+  noiseCalibration = {};
+  noiseCalibration.active = true;
+  noiseCalibration.startedAt = millis();
+  noiseCalibration.lastWindow = AudioInput::stats().updatedAtMs;
+  noiseCalibration.noiseDb = -100.0f;
+  server.send(202, "application/json", "{\"ok\":true,\"active\":true}");
+}
+
+static void handleNoiseCalibrationStatus() {
+  JsonDocument doc;
+  doc["active"] = noiseCalibration.active;
+  doc["done"] = noiseCalibration.done;
+  doc["failed"] = noiseCalibration.failed;
+  doc["windows"] = noiseCalibration.windows;
+  doc["total"] = 8;
+  doc["noiseDb"] = noiseCalibration.noiseDb;
+  doc["gateDb"] = noiseCalibration.gateDb;
+  String body;
+  serializeJson(doc, body);
+  server.send(200, "application/json", body);
+}
+
+static void serviceNoiseCalibration() {
+  if (!noiseCalibration.active) return;
+  const uint32_t now = millis();
+  if ((uint32_t)(now - noiseCalibration.startedAt) > 6000) {
+    noiseCalibration.active = false;
+    noiseCalibration.failed = true;
+    return;
+  }
+
+  const AudioInput::Stats a = AudioInput::stats();
+  if (!a.running) {
+    noiseCalibration.active = false;
+    noiseCalibration.failed = true;
+    return;
+  }
+  if (a.updatedAtMs == 0 || a.updatedAtMs == noiseCalibration.lastWindow) return;
+  noiseCalibration.lastWindow = a.updatedAtMs;
+  if (a.rmsDb > noiseCalibration.noiseDb) noiseCalibration.noiseDb = a.rmsDb;
+  if (++noiseCalibration.windows < 8) return;
+
+  const int gate = constrain((int)ceilf(noiseCalibration.noiseDb + 10.0f), -80, -10);
+  const Settings current = ConfigStore::snapshot();
+  const int full = min(0, max((int)current.fullDb, gate + 6));
+  String update = String("{\"gateDb\":") + gate + ",\"fullDb\":" + full + "}";
+  String err;
+  if (!ConfigStore::fromJson(update, err)) {
+    noiseCalibration.active = false;
+    noiseCalibration.failed = true;
+    return;
+  }
+  ConfigStore::requestSave();
+  noiseCalibration.gateDb = ConfigStore::snapshot().gateDb;
+  noiseCalibration.active = false;
+  noiseCalibration.done = true;
 }
 
 void webPortalBegin(const CRGB* leds, uint16_t numLeds) {
@@ -504,13 +630,17 @@ void webPortalBegin(const CRGB* leds, uint16_t numLeds) {
   server.on("/api/config", HTTP_POST, handlePostConfig);
   server.on("/api/reset",  HTTP_POST, handleReset);
   server.on("/api/leds",   HTTP_GET,  handleLeds);
-  server.on("/api/pluck",  HTTP_POST, handlePluck);
   server.on("/api/adc",    HTTP_GET,  handleAdc);
-  server.on("/api/tone",   HTTP_POST, handleTone);
+  server.on("/api/tuner",  HTTP_POST, handleTuner);
+  server.on("/api/calibrate", HTTP_POST, handleStartNoiseCalibration);
+  server.on("/api/calibrate", HTTP_GET, handleNoiseCalibrationStatus);
   server.on("/api/presets", HTTP_GET, handlePresets);
   server.on("/api/preset", HTTP_POST, handlePreset);
   server.onNotFound(handleRoot);   // any other path shows the UI
   server.begin();
 }
 
-void webPortalLoop() { server.handleClient(); }
+void webPortalLoop() {
+  server.handleClient();
+  serviceNoiseCalibration();
+}

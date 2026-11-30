@@ -1,5 +1,6 @@
 #include "EffectEngine.h"
 #include <math.h>
+#include "TunerScale.h"
 
 static inline CRGB toCRGB(const RGBColor& c) { return CRGB(c.r, c.g, c.b); }
 
@@ -136,6 +137,49 @@ void EffectEngine::render(const Settings& s, uint32_t now, const AudioFeatures& 
 
     default:
       fill_solid(leds_, n_, CRGB::Black);
+      break;
+  }
+}
+
+void EffectEngine::renderTuner(const Settings& s, uint32_t now, const AudioFeatures& a) {
+  if (!leds_ || !n_) return;
+  const float dt = tunerLastNow_ ? (now - tunerLastNow_) / 1000.0f : 0.016f;
+  tunerLastNow_ = now;
+  fill_solid(leds_, n_, CRGB::Black);
+
+  const int lowCenter = (n_ - 1) / 2;
+  const int highCenter = n_ / 2;
+  leds_[idx(s, lowCenter)] = CRGB(14, 14, 14);
+  leds_[idx(s, highCenter)] = CRGB(14, 14, 14);
+
+  if (!a.pitchValid || a.note < 0) {
+    tunerNote_ = -1;
+    return;
+  }
+
+  if (a.note != tunerNote_) {
+    tunerNote_ = a.note;
+    tunerCents_ = a.cents;
+  }
+  tunerCents_ += (a.cents - tunerCents_) * fminf(1.0f, dt / 0.12f);
+
+  const CRGB note = scaled(noteColor(s, a), 0.35f);
+  leds_[idx(s, 0)] = note;
+  leds_[idx(s, n_ - 1)] = note;
+  const float pos = n_ > 2
+      ? constrain(tuner::position(tunerCents_, n_), 1.0f, (float)(n_ - 2))
+      : tuner::position(tunerCents_, n_);
+
+  switch (tuner::zone(tunerCents_)) {
+    case tuner::Zone::InTune:
+      leds_[idx(s, lowCenter)] = CRGB(0, 255, 40);
+      leds_[idx(s, highCenter)] = CRGB(0, 255, 40);
+      break;
+    case tuner::Zone::Close:
+      dotAt(s, pos, CRGB(255, 150, 0));
+      break;
+    case tuner::Zone::Off:
+      dotAt(s, pos, CRGB::Red);
       break;
   }
 }

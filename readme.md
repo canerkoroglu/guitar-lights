@@ -896,7 +896,7 @@ Notes:
 
 ## Presets
 
-A preset is a one-tap look. It sets only the **effect, speed, trail, static color and note colors**. It never changes power, brightness, pitch range, Reverse, the audio source, noise gate / full scale / release / attack threshold, or the simulated-guitar settings.
+A preset is a one-tap look. It sets only the **effect, speed, trail, static color and note colors**. It never changes power, brightness, pitch range, Reverse or the audio analysis settings (noise gate, full scale, release, attack threshold and pitch confidence).
 
 | # | Preset | Effect | Speed | Trail | Colors |
 |---|---|---|---|---|---|
@@ -927,9 +927,7 @@ Neon     ff00ff 00ffff aaff00 ff0080 00ff80 ffff00 8000ff 00aaff ff5500 ff00aa 0
 
 The preset table lives in firmware (`src/Presets.cpp`, name + partial settings JSON) and is applied through the same settings merge and 2-second deferred save as the web page, so the Phase 8 mode button can cycle presets without a phone. On the page, the **Presets** card sits right below the live preview: tapping a preset applies it, refreshes every control and shows "Preset: name".
 
-The **Audio** panel selects the source (Simulated guitar or Guitar input on GPIO34), shows a live level meter with an attack indicator and a pitch readout (note, cents, confidence), and sets the noise gate, full scale, release time, attack threshold and pitch confidence (see Audio Analysis below).
-
-The **Simulated guitar** panel drives the simulated source: **Auto-play** picks notes with varied strength, slides and rests; with auto-play off, choosing a note picks it at the set **pick strength**, and **Pluck** picks again.
+The **Audio** panel always uses the physical guitar input on GPIO34. It shows a live level meter with an attack indicator and a pitch readout (note, cents, confidence), and lets you adjust the noise gate, full scale, release time, attack threshold and pitch confidence (see Audio Analysis below). **Calibrate** measures eight consecutive 250 ms noise windows while the strings are muted, sets the noise gate 10 dB above the noisiest measured RMS window, and keeps full scale at least 6 dB above the gate. The updated settings are saved through the normal deferred NVS save.
 
 Settings apply to the LEDs immediately and are saved to flash (NVS) after 2 seconds without further changes, so they survive power cycles.
 
@@ -940,16 +938,16 @@ GET  /api/config   current settings
 POST /api/config   partial or full update, applied live
 POST /api/reset    restore defaults
 GET  /api/leds     {"leds": [...], "level", "db", "rise", "attacks", "note", "cents", "conf"}: LED colors (LED 0 first), audio level and pitch
-POST /api/pluck    pick the simulated guitar once
 GET  /api/adc      guitar input stats + latest 512 samples
-POST /api/tone?on=1|0   DAC test tone on GPIO26
+POST /api/calibrate   start noise-floor calibration (requires a live ADC)
+GET  /api/calibrate   calibration progress/result
 GET  /api/presets  {"presets": ["Classic VU", ...]}
 POST /api/preset?i=N    apply preset N, returns the full settings JSON
 ```
 
-The **Guitar input** panel shows a live oscilloscope of GPIO34, DC level, peak-to-peak, RMS, measured sample rate, and a status: OK, No signal, Bias off, Clipping, or Test tone.
+The **Guitar input** panel shows a live oscilloscope of GPIO34, DC level, peak-to-peak, RMS, measured sample rate, samples near the ADC's digital rails, and samples outside the calibrated accuracy range. **ADC rail** means samples are within 8 raw counts of the ADC's minimum or maximum code. **Outside accurate range** means samples are outside the calibrated 150–2450 mV range; it does not by itself mean clipping. The status also reports No signal, Bias off, or ADC not running.
 
-USB serial commands (115200 baud, one per line), for configuring and testing without Wi-Fi:
+USB serial commands (115200 baud, one per line), for configuring and monitoring the guitar input without Wi-Fi:
 
 ```text
 {json}   apply settings, same format as POST /api/config (saved immediately)
@@ -957,11 +955,9 @@ cfg      print current settings
 presets  list the presets
 preset N apply preset N (deferred save, like the web page)
 leds     print the LED buffer as hex, LED 0 first
-pluck    pick the simulated guitar once
-feat     audio features: level, dB, onset, attacks, pitch (note, cents, confidence), simulator truth, DSP CPU %
+feat     audio features: level, dB, onset, attacks, pitch (note, cents, confidence), DSP CPU %
 adc      guitar input statistics
 scope    latest 512 raw ADC samples
-tone on / tone off   DAC test tone on GPIO26
 ```
 
 Firmware notes:
@@ -974,13 +970,16 @@ Firmware notes:
   - Data is not inverted.
   - The true output rate is ~15.94 kHz (32000 × 255/256 ÷ 2). DSP must use the measured `sampleRate`, not the nominal 16 kHz.
   - Changing the I2S ADC channel at runtime hangs the driver. The channel is fixed at boot.
+  - A DMA read has a 500 ms timeout. After three consecutive read failures the task reinstalls I2S/ADC and resets its DC filter state. If reinstallation fails, it waits 250 ms before retrying. The input is reported as not running when no fresh 250 ms statistics window has arrived for 750 ms.
+  - Rail counts and accurate-range counts are separate. The 11 dB accurate-range limits are derived from the chip's ADC calibration; only samples near raw codes 0 and 4095 count as ADC-rail events.
+  - Noise-floor calibration uses the maximum RMS dB across eight 250 ms windows, adds a 10 dB margin for the noise gate, and adjusts full scale if needed to preserve at least a 6 dB gate-to-full-scale range.
 
 ---
 
 # Audio Analysis (Phases 2-4)
 
 ```text
-AudioInput (I2S ADC on GPIO34, or GuitarSynth)  ->  DC removal
+AudioInput (guitar circuit -> I2S ADC on GPIO34)  ->  DC removal
    -> AudioDsp -> AudioAnalyzer:
         EnvelopeDetector -> dB -> 0..1 level          (Phase 2)
         AttackDetector   -> attack events             (Phase 3)
@@ -1036,16 +1035,11 @@ Measured:
 | Host tests, open strings and chromatic E2-E5 | correct note, within 0.1 cents on clean tones |
 | Host tests, weak or missing fundamental | correct note, no octave errors |
 | Host tests, stiff strings (inharmonicity 1e-4) | correct note, reads up to ~7 cents sharp right after the pick, settling to ~1 cent: the sharp overtones are strongest early. 2e-4: up to ~13 cents |
-| Board, simulated guitar auto-play, steady notes | 305/305 correct, 0 octave errors |
 | Board, time to show a new note | median 43 ms, 90% within 67 ms (target < 100 ms) |
 | Board, manual notes E2-E6 at soft and hard pick | 20/20 correct |
 | Board, audio task CPU (all DSP) | ~19% of one core (YIN unrolled into 4 accumulators, -O2) |
 
 Two notes ringing at once (a chord, or a previous string still ringing) are out of scope: the tracker reports one of the played notes or holds the last one, and never invents a third.
-
-## Simulated guitar (mock source)
-
-`GuitarSynth` replaces the ADC samples when Source = Simulated guitar, so the whole chain runs exactly as it will with the real guitar. It produces what GPIO34 would see through the MCP6022 buffer: a plucked string (`lib/dsp/PluckSynth`, 16 harmonics with faster decay for higher ones, pick noise, pick restarts the string from rest) on the 1.65V bias, plus ADC noise and 50 Hz hum. Pitch is detected from these samples like from the guitar; the note the simulator is playing is only reported alongside (`truth` in the serial `feat` output) to check detection.
 
 ## Host unit tests
 
@@ -1077,7 +1071,7 @@ pio test -e native
 
 ## Phase 2-4 test procedure (with the guitar)
 
-1. Source = Guitar input. With the guitar volume down, the level meter should stay empty and Pitch should show "–". If not, raise the noise gate until it does.
+1. Keep the strings muted and press **Calibrate**. Wait for completion; the measured gate and full-scale settings are applied and saved. The level meter should stay empty and Pitch should show "–". You can still adjust the gate manually afterward.
 2. Play softly, then hard. Soft playing should light a few LEDs (VU meter effect), hard playing most of them. Adjust full scale so your hardest playing just reaches the top.
 3. Pick single notes: the attack dot should flash once per pick. Let a note ring: no extra flashes. If picks are missed, lower the attack threshold; if a ringing note flashes, raise it.
 4. Fast picking on one string: one flash per pick.
@@ -1162,14 +1156,9 @@ If the amp hums when the circuit is connected, it is likely a ground loop throug
 
 Do not connect a potentially negative guitar signal directly to the ESP32.
 
-## Phase 1 Test Procedure
+## Guitar input monitoring
 
-Open the control page, expand **Guitar input (GPIO34)**.
-
-1. **Loopback (no circuit).** Nothing on GPIO34. Jumper GPIO26 to GPIO34, switch **Test tone** on. Expect a clean sine, DC about 1.1V, peak-to-peak about 0.8V, about 260 crossings/s (the DAC tone generator steps in ~130 Hz, ±5% per chip), clipped 0. Switch the tone off and **remove the jumper**.
-2. **Circuit, no guitar.** Build the circuit, measure VBIAS with a multimeter (about 1.65V), connect the 1kΩ output to GPIO34. Expect DC about 1.65V, peak-to-peak under 0.02V, status "No signal".
-3. **Guitar.** Connect through the Y splitter. Play softly, then strum hard. Expect a visible waveform, status "OK", clipped 0, DC staying near 1.65V.
-4. **Tone check.** Listen through the amp with the ESP32 branch connected and disconnected. There should be no audible difference.
+Expand **Guitar input (GPIO34)** to view the live waveform, bias voltage, RMS level, sample rate and ADC range indicators. With the analog buffer connected and no strings playing, the DC level should sit near 1.65 V. Play a string to confirm the waveform and audio meter respond. The **Calibrate** control in the Audio panel sets the noise gate from eight quiet input windows.
 
 Readings are also available over USB serial with the `adc` and `scope` commands.
 

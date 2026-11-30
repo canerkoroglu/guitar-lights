@@ -4,28 +4,23 @@
  * Current stage: Phase 1 analog guitar input (+ Phase 0 LEDs, Wi-Fi portal).
  *
  * Boot:
- *   1. Quick LED self test (Red -> Green -> Blue -> Off).
- *   2. Load settings from NVS (or defaults).
- *   3. Start Wi-Fi access point "GuitarRGB" and the web control page.
+ *   1. Load settings from NVS (or defaults).
+ *   2. Start Wi-Fi access point "GuitarRGB" and the web control page.
  *
  * Connect a phone/laptop to the "GuitarRGB" Wi-Fi network, then open
  * http://192.168.4.1/  (or http://guitar.local/ on macOS/iOS).
  *
- * Audio path: AudioInput (I2S ADC, or GuitarSynth when Source = Simulated
- * guitar) -> DC removal -> AudioDsp (Phase 2 VU level, Phase 3 attacks)
- * -> AudioFeatures -> EffectEngine. Pitch detection is Phase 4; until
- * then the simulated guitar passes through the note it is playing.
+ * Audio path: guitar input -> GPIO34 I2S ADC -> DC removal -> AudioDsp
+ * -> AudioFeatures -> EffectEngine.
  *
  * USB serial commands (115200 baud, one per line):
  *   {json}  apply settings, same format as POST /api/config
  *   cfg     print current settings
  *   presets list the presets;  preset N  apply one
  *   leds    print the LED buffer as hex, LED 0 first
- *   pluck   pick the simulated guitar once
  *   feat    print audio features (level, dB, attacks, pitch)
  *   adc     print guitar input statistics (GPIO34)
  *   scope   print the latest 512 raw ADC samples (blocks loop ~0.2 s)
- *   tone on / tone off   DAC test tone on GPIO26 for the loopback test
  *
  * Wiring (readme.md pin plan):
  *   ESP32 GPIO18 --[330ohm]--> WS2812B DIN   (resistor near first LED)
@@ -40,12 +35,11 @@
 #include "Config.h"
 #include "AudioFeatures.h"
 #include "AudioDsp.h"
-#include "GuitarSynth.h"
 #include "AudioInput.h"
-#include "TestTone.h"
 #include "EffectEngine.h"
 #include "WebPortal.h"
 #include "Presets.h"
+#include "TunerMode.h"
 
 // ---- Hardware ----
 static constexpr uint8_t  LED_DATA_PIN = 18;   // GPIO18 -> WS2812B DIN
@@ -64,22 +58,13 @@ static constexpr uint32_t HEARTBEAT_MS = 5000;
 CRGB         leds[NUM_LEDS];
 EffectEngine engine;
 
-static void quickSelfTest() {
-  const CRGB seq[] = {CRGB::Red, CRGB::Green, CRGB::Blue};
-  for (const CRGB& c : seq) {
-    fill_solid(leds, NUM_LEDS, c);
-    FastLED.show();
-    delay(200);   // one-time boot test only; the main loop never blocks
-  }
-  FastLED.clear(true);
-}
-
 static void printAdc() {
   const AudioInput::Stats a = AudioInput::stats();
-  Serial.printf("adc running=%d rate=%.0f dc=%.3f min=%.3f max=%.3f p2p=%.3f rms=%.4f "
-                "clip=%u zc=%.1f lo=%u hi=%u tone=%d\n",
+  Serial.printf("adc running=%d rate=%.0f dc=%.3f min=%.3f max=%.3f p2p=%.3f rms=%.4f rmsDb=%.1f "
+                "rail=%u outOfRange=%u zc=%.1f lo=%u hi=%u\n",
                 a.running, a.sampleRate, a.dcV, a.minV, a.maxV, a.p2pV, a.rmsV,
-                (unsigned)a.clipped, a.zeroCrossHz, a.rawLo, a.rawHi, TestTone::active());
+                a.rmsDb, (unsigned)a.clipped, (unsigned)a.outOfRange,
+                a.zeroCrossHz, a.rawLo, a.rawHi);
 }
 
 static void handleSerial() {
@@ -113,16 +98,13 @@ static void handleSerial() {
         Serial.printf("%02x%02x%02x ", leds[i].r, leds[i].g, leds[i].b);
       }
       Serial.println();
-    } else if (line == "pluck") {
-      GuitarSynth::pluck();
-      Serial.println(F("ok"));
     } else if (line == "feat") {
       const AudioDsp::Snapshot d = AudioDsp::snapshot();
       Serial.printf("feat level=%.3f db=%.1f rise=%.1f attacks=%u strength=%.2f "
-                    "pitch=%d note=%d midi=%.2f cents=%.1f conf=%.2f vel=%.1f truth=%.2f cpu=%.1f\n",
+                    "pitch=%d note=%d midi=%.2f cents=%.1f conf=%.2f vel=%.1f cpu=%.1f\n",
                     d.level, d.db, d.rise, (unsigned)d.attacks, d.attackStrength,
                     d.pitchValid, d.note, d.midi, d.cents, d.confidence, d.velocity,
-                    d.truthMidi, d.cpu);
+                    d.cpu);
     } else if (line == "adc") {
       printAdc();
     } else if (line == "scope") {
@@ -130,11 +112,8 @@ static void handleSerial() {
       const size_t n = AudioInput::scope(s, AudioInput::SCOPE_LEN);
       for (size_t i = 0; i < n; i++) Serial.printf("%u ", s[i]);
       Serial.println();
-    } else if (line == "tone on" || line == "tone off") {
-      TestTone::set(line == "tone on");
-      Serial.println(F("ok"));
     } else if (line.length()) {
-      Serial.println(F("commands: {json} | cfg | presets | preset N | leds | pluck | feat | adc | scope | tone on | tone off"));
+      Serial.println(F("commands: {json} | cfg | presets | preset N | leds | feat | adc | scope"));
     }
     line = "";
   }
@@ -154,7 +133,6 @@ void setup() {
          .setCorrection(TypicalLEDStrip);
   FastLED.setBrightness(64);
   FastLED.clear(true);
-  quickSelfTest();
 
   ConfigStore::begin();
   engine.begin(leds, NUM_LEDS);
@@ -188,7 +166,7 @@ void loop() {
 
   if (now - lastFrame >= FRAME_MS) {
     lastFrame = now;
-    const Settings& s = ConfigStore::get();
+    const Settings s = ConfigStore::snapshot();
 
     // Attacks arrive as a counter from the audio task; an attack is "new"
     // for exactly one frame (the refractory period is longer than a frame).
@@ -201,19 +179,24 @@ void loop() {
     audio.pitchValid     = d.pitchValid;
     audio.midiNote       = d.midi;
     audio.note           = d.note;
+    audio.cents          = d.cents;
     audio.pitchVelocity  = d.velocity;
     seenAttacks = d.attacks;
 
-    engine.render(s, now, audio);
-    FastLED.setBrightness(s.power ? s.brightness : 0);
+    const bool tunerActive = TunerMode::active();
+    if (tunerActive) engine.renderTuner(s, now, audio);
+    else             engine.render(s, now, audio);
+    FastLED.setBrightness(tunerActive ? max(s.brightness, (uint8_t)32)
+                                      : (s.power ? s.brightness : 0));
     FastLED.show();
   }
 
   if (now - lastBeat >= HEARTBEAT_MS) {
     lastBeat = now;
     const AudioInput::Stats a = AudioInput::stats();
-    Serial.printf("[hb] up=%lus clients=%d heap=%u | adc %.0fHz dc=%.2fV p2p=%.3fV clip=%u | dsp %.1f%%\n",
+    Serial.printf("[hb] up=%lus clients=%d heap=%u | adc running=%d %.0fHz dc=%.2fV p2p=%.3fV rail=%u oor=%u | dsp %.1f%%\n",
                   now / 1000UL, WiFi.softAPgetStationNum(), ESP.getFreeHeap(),
-                  a.sampleRate, a.dcV, a.p2pV, (unsigned)a.clipped, AudioDsp::snapshot().cpu);
+                  a.running, a.sampleRate, a.dcV, a.p2pV,
+                  (unsigned)a.clipped, (unsigned)a.outOfRange, AudioDsp::snapshot().cpu);
   }
 }

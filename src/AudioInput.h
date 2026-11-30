@@ -6,9 +6,8 @@
  * updates, or Wi-Fi. A task on core 1 removes DC, computes statistics,
  * keeps the latest samples for a scope view, and feeds AudioDsp.
  *
- * With Source = Simulated guitar, GuitarSynth's samples replace the ADC
- * samples right after acquisition (the I2S clock still paces the task),
- * so everything downstream runs exactly as it will with the guitar.
+ * This is the sole audio source: the physical guitar input is sampled
+ * continuously through the analog buffer on GPIO34.
  */
 #pragma once
 #include <Arduino.h>
@@ -26,9 +25,12 @@ namespace AudioInput {
     float    minV, maxV;    // extremes over the last window
     float    p2pV;          // peak-to-peak
     float    rmsV;          // RMS after DC removal
-    uint32_t clipped;       // samples outside the ADC's accurate range in the last window
-    float    zeroCrossHz;   // upward zero crossings per second (test metric, not pitch)
+    float    rmsDb;          // RMS relative to the DSP full-scale reference
+    uint32_t clipped;       // samples within 8 raw counts of an ADC rail
+    uint32_t outOfRange;     // samples outside the calibrated accurate range
+    float    zeroCrossHz;   // upward zero crossings per second (signal diagnostic, not pitch)
     uint16_t rawLo, rawHi;  // raw limits of the accurate range (150..2450 mV)
+    uint32_t updatedAtMs;   // time of the latest published sample window
   };
 
   bool   begin();

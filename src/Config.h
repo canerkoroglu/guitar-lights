@@ -55,22 +55,12 @@ struct Settings {
   bool     reverse;            // mirror moving effects to match how the strip is mounted
 
   // Audio analysis (Phase 2 VU level, Phase 3 attacks)
-  uint8_t  audioSource;        // AudioSource
   int8_t   gateDb;             // quieter than this (dB re full scale) = silence, level 0
   int8_t   fullDb;             // this loud lights every LED (dB re full scale)
   uint16_t releaseMs;          // how fast the level falls after playing stops
   uint8_t  attackDb;           // attack threshold: level rise within 12 ms (dB)
   uint8_t  pitchConf;          // Phase 4: minimum pitch confidence, % (YIN threshold = 1 - this)
 
-  // Simulated guitar (used when audioSource = SOURCE_SIMULATED)
-  bool     testAuto;           // auto-play
-  float    testLevel;          // 0..1 pick strength for manual notes and Pluck
-  int8_t   testNote;           // -1 = none, else MIDI note (45 = A2)
-};
-
-enum AudioSource : uint8_t {
-  SOURCE_SIMULATED = 0,        // GuitarSynth, no hardware needed
-  SOURCE_GUITAR    = 1,        // ADC on GPIO34 through the MCP6022 buffer
 };
 
 namespace ConfigStore {
@@ -79,7 +69,7 @@ namespace ConfigStore {
   void      requestSave();                         // persist once changes stop for 2 s
   void      loop();                                // call from loop(): runs the deferred save
   void      setDefaults();                         // reset in-memory to defaults
-  Settings& get();                                 // live reference
+  Settings  snapshot();                            // consistent copy safe across tasks
   String    toJson();                              // serialize current settings
   bool      fromJson(const String& body, String& err); // merge-update from JSON
 }

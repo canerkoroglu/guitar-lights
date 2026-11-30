@@ -1,6 +1,5 @@
 #include "AudioDsp.h"
 #include "AudioAnalyzer.h"
-#include "GuitarSynth.h"
 
 namespace {
 
@@ -17,7 +16,7 @@ void AudioDsp::begin(float sampleRate, float fullScaleLsb) {
   analyzer.configure(sampleRate, fullScaleLsb);
 }
 
-void AudioDsp::process(const float* ac, size_t n, const Settings& s, bool simulated) {
+void AudioDsp::process(const float* ac, size_t n, const Settings& s) {
   const uint32_t t0 = micros();
 
   AnalyzerParams p;
@@ -32,16 +31,10 @@ void AudioDsp::process(const float* ac, size_t n, const Settings& s, bool simula
   const float us = (float)(micros() - t0);
   cpu += (100.0f * us / (n * 1e6f / fs) - cpu) * 0.05f;
 
-  float truth = -1.0f;
-  if (simulated) {
-    const GuitarSynth::Truth t = GuitarSynth::truth();
-    if (t.sounding) truth = t.midi;
-  }
-
   const AnalyzerOutput& o = analyzer.output();
   const Snapshot out = {o.level, o.db, o.rise, o.attacks, o.attackStrength,
                         o.pitch.valid, o.pitch.midi, o.pitch.midiNote, o.pitch.cents,
-                        o.pitch.confidence, o.velocity, truth, cpu};
+                        o.pitch.confidence, o.velocity, cpu};
   portENTER_CRITICAL(&mux);
   published = out;
   portEXIT_CRITICAL(&mux);
