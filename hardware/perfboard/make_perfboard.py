@@ -22,6 +22,62 @@ import os
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 LAYOUTS = {
+    # Smallest: 9 x 9 holes (22.9 x 22.9 mm). Same terminal order as the
+    # user's drawing (J2 GPIO34/GTIP/Sleeve, J1 GND/VCC on the bottom edge);
+    # the 5.08 mm terminals overhang the board edge by ~1.3 mm on each side.
+    # For two-lead parts the first listed hole carries the body (standing
+    # resistor body, '+' of the elko).
+    "compact": dict(
+        cols=9, rows=9, bodies=True,
+        parts={
+            "U1": ("MCP6002", "dip", [(1, (4, 1), "OUTA"), (2, (4, 2), "OUTA"), (3, (4, 3), "INP"),
+                                      (4, (4, 4), "GND"), (5, (7, 4), "VBIAS"), (6, (7, 3), "NB"),
+                                      (7, (7, 2), "NB"), (8, (7, 1), "3V3")]),
+            "R1": ("1k", "res_up", [(2, (2, 1), "OUT"), (1, (3, 1), "OUTA")]),
+            "R2": ("100k", "res_up", [(2, (3, 3), "INP"), (1, (3, 4), "NIN")]),
+            "R3": ("2.2M", "res_up", [(1, (3, 5), "NIN"), (2, (5, 5), "VBIAS")]),
+            "R4": ("100k", "res_up", [(2, (8, 6), "GND"), (1, (7, 6), "VBIAS")]),
+            "R5": ("100k", "res_up", [(1, (9, 5), "3V3"), (2, (7, 5), "VBIAS")]),
+            "C1": ("100nF", "disc", [(1, (8, 1), "3V3"), (2, (8, 3), "GND")]),
+            "C2": ("22nF", "disc", [(1, (1, 7), "OUT"), (2, (3, 7), "GND")]),
+            "C3": ("100nF", "disc", [(1, (2, 6), "TIP"), (2, (2, 4), "NIN")]),
+            "C4": ("10µF", "elko", [(1, (6, 6), "VBIAS"), (2, (5, 6), "GND")]),
+        },
+        pads={
+            "OUT": ((1, 9), "OUT", "GPIO34"),
+            "TIP": ((3, 9), "TIP", "GTIP"),
+            "SLV": ((5, 9), "GND", "Sleeve"),
+            "GND": ((7, 9), "GND", "GND"),
+            "3V3": ((9, 9), "3V3", "VCC"),
+        },
+        terminals=[("J2", ["OUT", "TIP", "SLV"]), ("J1", ["GND", "3V3"])],
+        wires=[
+            ("OUTA",  (3, 1), (4, 1)),
+            ("OUTA",  (4, 1), (4, 2)),
+            ("OUT",   (2, 1), (1, 1)),
+            ("OUT",   (1, 1), (1, 9)),
+            ("INP",   (3, 3), (4, 3)),
+            ("NIN",   (2, 4), (3, 4)),
+            ("NIN",   (3, 4), (3, 5)),
+            ("TIP",   (3, 9), (3, 8)),
+            ("TIP",   (3, 8), (2, 8)),
+            ("TIP",   (2, 8), (2, 6)),
+            ("NB",    (7, 2), (7, 3)),
+            ("3V3",   (7, 1), (9, 1)),
+            ("3V3",   (9, 1), (9, 9)),
+            ("VBIAS", (5, 5), (7, 5)),
+            ("VBIAS", (7, 4), (7, 6)),
+            ("VBIAS", (6, 6), (7, 6)),
+            ("GND",   (4, 4), (4, 8)),
+            ("GND",   (3, 7), (4, 7)),
+            ("GND",   (4, 6), (5, 6)),
+            ("GND",   (4, 8), (5, 8)),
+            ("GND",   (5, 8), (5, 9)),
+            ("GND",   (5, 9), (7, 9)),
+            ("GND",   (7, 9), (8, 9)),
+            ("GND",   (8, 9), (8, 3)),
+        ],
+    ),
     # Recommended: guitar on a 2-way terminal (left), ESP32 on a 3-way
     # terminal (right). Input and output sit on opposite sides of the board.
     "optimum": dict(
@@ -215,6 +271,59 @@ def check(L):
                       for k in set(actual) | set(EXPECTED) if actual.get(k) != EXPECTED.get(k)})
     return errors
 
+def footprints(L):
+    """Top-side body outlines in hole units (1 = 2.54 mm), as membership tests.
+    Sizes: 1/4 W resistor 2.3 mm dia, ceramic disc 5 x 2.5 mm, elko 5 mm dia,
+    DIP-8 body 9.8 x 6.35 mm plus legs, 5.08 mm screw terminal 7.4 mm deep."""
+    shapes = []
+    def rect(name, x0, x1, y0, y1):
+        shapes.append((name, (x0, x1, y0, y1), lambda x, y: x0 < x < x1 and y0 < y < y1))
+    def circle(name, cx, cy, r):
+        shapes.append((name, (cx - r, cx + r, cy - r, cy + r),
+                       lambda x, y: (x - cx) ** 2 + (y - cy) ** 2 < r * r))
+    for ref, (_, kind, pins) in L["parts"].items():
+        hs = [h for _, h, _ in pins]
+        if kind == "dip":
+            p = {pin: h for pin, h, _ in pins}
+            rect(ref, p[1][0] - 0.2, p[8][0] + 0.2, p[1][1] - 0.43, p[4][1] + 0.43)
+        elif kind == "res_up":
+            circle(ref, hs[0][0], hs[0][1], 0.46)
+        elif kind == "elko":
+            circle(ref, (hs[0][0] + hs[1][0]) / 2, (hs[0][1] + hs[1][1]) / 2, 0.99)
+        elif kind == "disc":
+            (c1, r1), (c2, r2) = hs
+            cx, cy = (c1 + c2) / 2, (r1 + r2) / 2
+            if r1 == r2:
+                rect(ref, cx - 0.99, cx + 0.99, cy - 0.5, cy + 0.5)
+            else:
+                rect(ref, cx - 0.5, cx + 0.5, cy - 0.99, cy + 0.99)
+    for ref, names in L["terminals"]:
+        hs = [L["pads"][n][0] for n in names]
+        rect(ref, hs[0][0] - 1, hs[-1][0] + 1, hs[0][1] - 1.45, hs[0][1] + 1.45)
+    return shapes
+
+def body_errors(L):
+    errors, shapes, step = [], footprints(L), 0.02
+    for i, (na, ba, fa) in enumerate(shapes):
+        if not na.startswith("J"):
+            x0, x1, y0, y1 = ba
+            if x0 < 0.5 or y0 < 0.5 or x1 > L["cols"] + 0.5 or y1 > L["rows"] + 0.5:
+                errors.append("%s body sticks out of the board" % na)
+        for nb, bb, fb in shapes[i + 1:]:
+            x0, x1 = max(ba[0], bb[0]), min(ba[1], bb[1])
+            y0, y1 = max(ba[2], bb[2]), min(ba[3], bb[3])
+            hit = False
+            y = y0
+            while y < y1 and not hit:
+                x = x0
+                while x < x1 and not hit:
+                    hit = fa(x, y) and fb(x, y)
+                    x += step
+                y += step
+            if hit:
+                errors.append("bodies overlap: %s and %s" % (na, nb))
+    return errors
+
 P, M = 40, 46   # px per pitch, margin
 
 def svg(L, bottom):
@@ -350,7 +459,7 @@ def svg(L, bottom):
 if __name__ == "__main__":
     failed = False
     for name, L in LAYOUTS.items():
-        errors = check(L)
+        errors = check(L) + (body_errors(L) if L.get("bodies") else [])
         if errors:
             failed = True
             print("%s: ERRORS\n  %s" % (name, "\n  ".join(errors)))
