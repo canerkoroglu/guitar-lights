@@ -1156,6 +1156,48 @@ If the amp hums when the circuit is connected, it is likely a ground loop throug
 
 Do not connect a potentially negative guitar signal directly to the ESP32.
 
+## Perfboard build (9 × 9 holes, 3D view)
+
+The most compact hand-wired version fits on a 9 × 9-hole perfboard (22.9 mm square). Files are in `hardware/perfboard/`:
+
+| File | Content |
+|---|---|
+| `compact_3d.html` | Interactive 3D view: part placement, solder-side wires, assembly steps |
+| `compact_top.svg` | Component side (parts, hole coordinates) |
+| `compact_bottom.svg` | Solder side (wire bridges, mirrored) |
+
+Opening the 3D view: serve the folder locally and open the page in a browser. Run from the repository root:
+
+```bash
+python3 -m http.server 8765 --bind 127.0.0.1 --directory hardware/perfboard
+```
+
+Then open <http://127.0.0.1:8765/compact_3d.html>. Stop the server with Ctrl+C. The page loads Three.js from cdn.jsdelivr.net, so it needs an internet connection. GitHub only shows the HTML source, not the 3D view.
+
+In the 3D view: drag to rotate, scroll to zoom, right-drag to pan. The page labels are Turkish:
+
+| Button | Function |
+|---|---|
+| **3B / Üst / Alt (lehim)** | Iso, top and bottom (solder side, as seen when the board is flipped) views |
+| **Etiketler** | Part labels on/off |
+| **Koordinat** | Hole coordinates (column, row) on/off |
+| **Net renkleri** | Colour wires by net |
+| **Döndür** | Auto-rotate |
+
+Click a part or wire in the scene, or a row in the side tables, to highlight it.
+
+Regenerating after a layout change in `make_perfboard.py`:
+
+```bash
+python3 hardware/perfboard/make_perfboard.py
+```
+
+```bash
+python3 hardware/perfboard/render_compact_3d.py
+```
+
+The first command checks the netlist and part collisions and writes the SVGs; the second refuses to run if the layout has errors and rewrites `compact_3d.html`.
+
 ## Guitar input monitoring
 
 Expand **Guitar input (GPIO34)** to view the live waveform, bias voltage, RMS level, sample rate and ADC range indicators. With the analog buffer connected and no strings playing, the DC level should sit near 1.65 V. Play a string to confirm the waveform and audio meter respond. The **Calibrate** control in the Audio panel sets the noise gate from eight quiet input windows.
