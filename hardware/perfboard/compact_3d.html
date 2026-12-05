@@ -28,6 +28,10 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
 #hint { position: absolute; left: 12px; bottom: 10px; color: var(--muted); font-size: 12px; z-index: 2; }
 aside { background: var(--panel); border-left: 1px solid var(--line); padding: 18px 18px 28px; overflow-y: auto; }
 h1 { font-size: 18px; margin: 0 0 2px; }
+.switch { display: flex; gap: 4px; padding: 3px; margin: 0 0 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--btn); }
+.switch a { flex: 1; text-align: center; padding: 6px 8px; border-radius: 6px; color: var(--ink); text-decoration: none; font-size: 13px; }
+.switch a:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.switch a.on { background: var(--btn-on); color: var(--btn-on-ink); font-weight: 600; }
 h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 20px 0 8px; }
 .sub { color: var(--muted); margin: 0 0 6px; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
@@ -65,9 +69,10 @@ ol { padding-left: 18px; margin: 0; } li { margin: 3px 0; }
       <button id="tNets" class="on">Net renkleri</button>
       <button id="tSpin">Döndür</button>
     </div>
-    <div id="hint">Sürükle: döndür · Tekerlek: yakınlaş · Sağ tık: kaydır · Parçaya/tabloya tıkla: vurgula</div>
+    <div id="hint">Sürükle: döndür · Tekerlek: yakınlaş · Sağ tık: kaydır · Parçaya/tabloya tıkla: vurgula, delikleri Alt (lehim) görünümünde işaretlenir</div>
   </div>
   <aside>
+    <nav class="switch"><a href="compact_3d.html" class="on">9×9 kompakt</a><a href="strip_3d.html">20×80 şerit</a></nav>
     <h1>Gitar buffer · kompakt pertinaks</h1>
     <p class="sub">Delik başına pad, 2,54 mm aralık. Teller lehim tarafında, satır/sütun boyunca.</p>
     <div class="stats">
@@ -94,12 +99,15 @@ ol { padding-left: 18px; margin: 0; } li { margin: 3px 0; }
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/renderers/CSS2DRenderer.js"></script>
 <script>
-const D = {"cols": 9, "rows": 9, "parts": [{"ref": "U1", "value": "MCP6002", "kind": "dip", "pins": [{"pin": 1, "hole": [4, 1], "net": "OUTA"}, {"pin": 2, "hole": [4, 2], "net": "OUTA"}, {"pin": 3, "hole": [4, 3], "net": "INP"}, {"pin": 4, "hole": [4, 4], "net": "GND"}, {"pin": 5, "hole": [7, 4], "net": "VBIAS"}, {"pin": 6, "hole": [7, 3], "net": "NB"}, {"pin": 7, "hole": [7, 2], "net": "NB"}, {"pin": 8, "hole": [7, 1], "net": "3V3"}]}, {"ref": "R1", "value": "1k", "kind": "res_up", "pins": [{"pin": 2, "hole": [2, 1], "net": "OUT"}, {"pin": 1, "hole": [3, 1], "net": "OUTA"}]}, {"ref": "R2", "value": "100k", "kind": "res_up", "pins": [{"pin": 2, "hole": [3, 3], "net": "INP"}, {"pin": 1, "hole": [3, 4], "net": "NIN"}]}, {"ref": "R3", "value": "2.2M", "kind": "res_up", "pins": [{"pin": 1, "hole": [3, 5], "net": "NIN"}, {"pin": 2, "hole": [5, 5], "net": "VBIAS"}]}, {"ref": "R4", "value": "100k", "kind": "res_up", "pins": [{"pin": 2, "hole": [8, 6], "net": "GND"}, {"pin": 1, "hole": [7, 6], "net": "VBIAS"}]}, {"ref": "R5", "value": "100k", "kind": "res_up", "pins": [{"pin": 1, "hole": [9, 5], "net": "3V3"}, {"pin": 2, "hole": [7, 5], "net": "VBIAS"}]}, {"ref": "C1", "value": "100nF", "kind": "disc", "pins": [{"pin": 1, "hole": [8, 1], "net": "3V3"}, {"pin": 2, "hole": [8, 3], "net": "GND"}]}, {"ref": "C2", "value": "22nF", "kind": "disc", "pins": [{"pin": 1, "hole": [1, 7], "net": "OUT"}, {"pin": 2, "hole": [3, 7], "net": "GND"}]}, {"ref": "C3", "value": "100nF", "kind": "disc", "pins": [{"pin": 1, "hole": [2, 6], "net": "TIP"}, {"pin": 2, "hole": [2, 4], "net": "NIN"}]}, {"ref": "C4", "value": "10µF", "kind": "elko", "pins": [{"pin": 1, "hole": [6, 6], "net": "VBIAS"}, {"pin": 2, "hole": [5, 6], "net": "GND"}]}], "pads": [{"name": "OUT", "hole": [1, 9], "net": "OUT", "label": "GPIO34"}, {"name": "TIP", "hole": [3, 9], "net": "TIP", "label": "GTIP"}, {"name": "SLV", "hole": [5, 9], "net": "GND", "label": "Sleeve"}, {"name": "GND", "hole": [7, 9], "net": "GND", "label": "GND"}, {"name": "3V3", "hole": [9, 9], "net": "3V3", "label": "VCC"}], "terminals": [{"ref": "J2", "pads": ["OUT", "TIP", "SLV"]}, {"ref": "J1", "pads": ["GND", "3V3"]}], "wires": [{"net": "OUTA", "a": [3, 1], "b": [4, 1]}, {"net": "OUTA", "a": [4, 1], "b": [4, 2]}, {"net": "OUT", "a": [2, 1], "b": [1, 1]}, {"net": "OUT", "a": [1, 1], "b": [1, 9]}, {"net": "INP", "a": [3, 3], "b": [4, 3]}, {"net": "NIN", "a": [2, 4], "b": [3, 4]}, {"net": "NIN", "a": [3, 4], "b": [3, 5]}, {"net": "TIP", "a": [3, 9], "b": [3, 8]}, {"net": "TIP", "a": [3, 8], "b": [2, 8]}, {"net": "TIP", "a": [2, 8], "b": [2, 6]}, {"net": "NB", "a": [7, 2], "b": [7, 3]}, {"net": "3V3", "a": [7, 1], "b": [9, 1]}, {"net": "3V3", "a": [9, 1], "b": [9, 9]}, {"net": "VBIAS", "a": [5, 5], "b": [7, 5]}, {"net": "VBIAS", "a": [7, 4], "b": [7, 6]}, {"net": "VBIAS", "a": [6, 6], "b": [7, 6]}, {"net": "GND", "a": [4, 4], "b": [4, 8]}, {"net": "GND", "a": [3, 7], "b": [4, 7]}, {"net": "GND", "a": [4, 6], "b": [5, 6]}, {"net": "GND", "a": [4, 8], "b": [5, 8]}, {"net": "GND", "a": [5, 8], "b": [5, 9]}, {"net": "GND", "a": [5, 9], "b": [7, 9]}, {"net": "GND", "a": [7, 9], "b": [8, 9]}, {"net": "GND", "a": [8, 9], "b": [8, 3]}], "colors": {"GND": "#222222", "3V3": "#d63a3a", "VBIAS": "#8a5cd6", "OUT": "#1f9d55", "OUTA": "#2f7fd6", "INP": "#2f7fd6", "NIN": "#2f7fd6", "TIP": "#e07b1a", "NB": "#8a5cd6"}};
+const D = {"cols": 9, "rows": 9, "parts": [{"ref": "U1", "value": "MCP6002", "kind": "dip", "pins": [{"pin": 1, "hole": [4, 1], "net": "OUTA"}, {"pin": 2, "hole": [4, 2], "net": "OUTA"}, {"pin": 3, "hole": [4, 3], "net": "INP"}, {"pin": 4, "hole": [4, 4], "net": "GND"}, {"pin": 5, "hole": [7, 4], "net": "VBIAS"}, {"pin": 6, "hole": [7, 3], "net": "NB"}, {"pin": 7, "hole": [7, 2], "net": "NB"}, {"pin": 8, "hole": [7, 1], "net": "3V3"}]}, {"ref": "R1", "value": "1k", "kind": "res_up", "pins": [{"pin": 2, "hole": [2, 1], "net": "OUT"}, {"pin": 1, "hole": [3, 1], "net": "OUTA"}]}, {"ref": "R2", "value": "100k", "kind": "res_up", "pins": [{"pin": 2, "hole": [3, 3], "net": "INP"}, {"pin": 1, "hole": [3, 4], "net": "NIN"}]}, {"ref": "R3", "value": "2.2M", "kind": "res_up", "pins": [{"pin": 1, "hole": [3, 5], "net": "NIN"}, {"pin": 2, "hole": [5, 5], "net": "VBIAS"}]}, {"ref": "R4", "value": "100k", "kind": "res_up", "pins": [{"pin": 2, "hole": [8, 6], "net": "GND"}, {"pin": 1, "hole": [7, 6], "net": "VBIAS"}]}, {"ref": "R5", "value": "100k", "kind": "res_up", "pins": [{"pin": 1, "hole": [9, 5], "net": "3V3"}, {"pin": 2, "hole": [7, 5], "net": "VBIAS"}]}, {"ref": "C1", "value": "100nF", "kind": "disc", "pins": [{"pin": 1, "hole": [8, 1], "net": "3V3"}, {"pin": 2, "hole": [8, 3], "net": "GND"}]}, {"ref": "C2", "value": "22nF", "kind": "disc", "pins": [{"pin": 1, "hole": [1, 7], "net": "OUT"}, {"pin": 2, "hole": [3, 7], "net": "GND"}]}, {"ref": "C3", "value": "100nF", "kind": "disc", "pins": [{"pin": 1, "hole": [2, 6], "net": "TIP"}, {"pin": 2, "hole": [2, 4], "net": "NIN"}]}, {"ref": "C4", "value": "10µF", "kind": "elko", "pins": [{"pin": 1, "hole": [6, 6], "net": "VBIAS"}, {"pin": 2, "hole": [5, 6], "net": "GND"}]}], "pads": [{"name": "OUT", "hole": [1, 9], "net": "OUT", "label": "GPIO34"}, {"name": "TIP", "hole": [3, 9], "net": "TIP", "label": "GTIP"}, {"name": "SLV", "hole": [5, 9], "net": "GND", "label": "Sleeve"}, {"name": "GND", "hole": [7, 9], "net": "GND", "label": "GND"}, {"name": "3V3", "hole": [9, 9], "net": "3V3", "label": "VCC"}], "terminals": [{"ref": "J2", "pads": ["OUT", "TIP", "SLV"], "up": false}, {"ref": "J1", "pads": ["GND", "3V3"], "up": false}], "wires": [{"net": "OUTA", "a": [3, 1], "b": [4, 1]}, {"net": "OUTA", "a": [4, 1], "b": [4, 2]}, {"net": "OUT", "a": [2, 1], "b": [1, 1]}, {"net": "OUT", "a": [1, 1], "b": [1, 9]}, {"net": "INP", "a": [3, 3], "b": [4, 3]}, {"net": "NIN", "a": [2, 4], "b": [3, 4]}, {"net": "NIN", "a": [3, 4], "b": [3, 5]}, {"net": "TIP", "a": [3, 9], "b": [3, 8]}, {"net": "TIP", "a": [3, 8], "b": [2, 8]}, {"net": "TIP", "a": [2, 8], "b": [2, 6]}, {"net": "NB", "a": [7, 2], "b": [7, 3]}, {"net": "3V3", "a": [7, 1], "b": [9, 1]}, {"net": "3V3", "a": [9, 1], "b": [9, 9]}, {"net": "VBIAS", "a": [5, 5], "b": [7, 5]}, {"net": "VBIAS", "a": [7, 4], "b": [7, 6]}, {"net": "VBIAS", "a": [6, 6], "b": [7, 6]}, {"net": "GND", "a": [4, 4], "b": [4, 8]}, {"net": "GND", "a": [3, 7], "b": [4, 7]}, {"net": "GND", "a": [4, 6], "b": [5, 6]}, {"net": "GND", "a": [4, 8], "b": [5, 8]}, {"net": "GND", "a": [5, 8], "b": [5, 9]}, {"net": "GND", "a": [5, 9], "b": [7, 9]}, {"net": "GND", "a": [7, 9], "b": [8, 9]}, {"net": "GND", "a": [8, 9], "b": [8, 3]}], "colors": {"GND": "#222222", "3V3": "#d63a3a", "VBIAS": "#8a5cd6", "OUT": "#1f9d55", "OUTA": "#2f7fd6", "INP": "#2f7fd6", "NIN": "#2f7fd6", "TIP": "#e07b1a", "NB": "#8a5cd6"}, "views": {"iso": [-20, 58, 34], "top": [0, 64, 0.01], "bottom": [0, -64, -0.01]}};
 const PITCH = 2.54, T = 1.6;
 const NET_TR = {GND:"GND", "3V3":"VCC 3,3 V", VBIAS:"VBIAS", OUT:"GPIO34", OUTA:"OUT A", INP:"+IN A", NIN:"Giriş düğümü", TIP:"Gitar ucu", NB:"B tamponu"};
 const hx = c => (c - (D.cols + 1) / 2) * PITCH;
 const hz = r => (r - (D.rows + 1) / 2) * PITCH;
 const V = (c, r, y) => new THREE.Vector3(hx(c), y, hz(r));
+const CN = c => D.colLabels ? D.colLabels[c - 1] : String(c), RN = r => D.rowLabels ? D.rowLabels[r - 1] : String(r);
+const HN = h => D.colLabels ? CN(h[0]) + RN(h[1]) : h.join(',');   // hole as printed on the board
+const W = D.board ? D.board[0] : D.cols * PITCH, H = D.board ? D.board[1] : D.rows * PITCH;
 
 const view = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({antialias: true});
@@ -119,14 +127,16 @@ scene.background = new THREE.Color(dark ? 0x11161d : 0xeef1f5);
 const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 1000);
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-controls.target.set(0, 2, 0);
+const TGT = new THREE.Vector3(...(D.target || [0, 2, 0]));   // views are offsets from here
+controls.target.copy(TGT);
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x556070, 0.75));
 const sun = new THREE.DirectionalLight(0xffffff, 0.8);
 sun.position.set(-30, 60, 40);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, {left: -25, right: 25, top: 25, bottom: -25});
+const SH = Math.max(25, Math.max(W, H) / 2 + 12);
+Object.assign(sun.shadow.camera, {left: -SH, right: SH, top: SH, bottom: -SH, far: 300});
 scene.add(sun);
 const fill = new THREE.DirectionalLight(0xffffff, 0.7);
 fill.position.set(30, -40, -30);
@@ -134,7 +144,8 @@ scene.add(fill);
 
 const mat = (color, o = {}) => new THREE.MeshStandardMaterial(Object.assign({color, roughness: .55, metalness: 0}, o));
 const M = {
-  board: mat(0xc99a5b, {roughness: .8}), hole: mat(0x2b1d10, {roughness: 1}),
+  board: D.board ? mat(0x1d7a45, {roughness: .6}) : mat(0xc99a5b, {roughness: .8}), hole: mat(0x2b1d10, {roughness: 1}),
+  tin: mat(0xd7dce2, {metalness: .5, roughness: .3}),
   copper: mat(0xd08544, {metalness: .3, roughness: .35}), solder: mat(0xdfe3e8, {metalness: .35, roughness: .3}),
   lead: mat(0xd3d8de, {metalness: .4, roughness: .3}), chip: mat(0x23272d, {roughness: .7}),
   res: mat(0xe5d0a3, {roughness: .6}), disc: mat(0xd9862e, {roughness: .5}),
@@ -189,7 +200,6 @@ function textTexture(lines, w, h, fg, bg) {
 }
 
 // ---- board
-const W = D.cols * PITCH, H = D.rows * PITCH;
 const board = shadowed(new THREE.Mesh(new THREE.BoxGeometry(W, T, H), M.board));
 board.position.y = -T / 2;
 root.add(board);
@@ -198,18 +208,37 @@ for (let c = 1; c <= D.cols; c++) for (let r = 1; r <= D.rows; r++) {
   const top = new THREE.Mesh(holeGeo, M.hole);
   top.rotation.x = -Math.PI / 2; top.position.set(hx(c), .01, hz(r));
   root.add(top);
-  const ring = new THREE.Mesh(ringGeo, M.copper);
+  const ring = new THREE.Mesh(ringGeo, D.board ? M.tin : M.copper);
   ring.rotation.x = Math.PI / 2; ring.position.set(hx(c), -T - .01, hz(r));
   root.add(ring);
+  if (D.board) {   // plated-through board: pads on the component side too
+    const tr = new THREE.Mesh(ringGeo, M.tin);
+    tr.rotation.x = -Math.PI / 2; tr.position.set(hx(c), .005, hz(r));
+    root.add(tr);
+  }
   const bot = new THREE.Mesh(holeGeo, M.hole);
   bot.rotation.x = Math.PI / 2; bot.position.set(hx(c), -T - .02, hz(r));
   root.add(bot);
 }
+if (D.board) {   // 20 x 80 strip: 2 mm mounting holes and 4 oval pads at each end
+  const mh = new THREE.CircleGeometry(1.0, 20), ov = new THREE.CircleGeometry(1, 20);
+  [-1, 1].forEach(sz => {
+    [-1, 1].forEach(sx => [.01, -T - .01].forEach(y => {
+      const m = new THREE.Mesh(mh, M.hole);
+      m.rotation.x = y > 0 ? -Math.PI / 2 : Math.PI / 2; m.position.set(sx * (W / 2 - 2), y, sz * (H / 2 - 2)); root.add(m);
+    }));
+    for (let i = 0; i < 4; i++) [.01, -T - .01].forEach(y => {
+      const m = new THREE.Mesh(ov, M.tin);
+      m.rotation.x = y > 0 ? -Math.PI / 2 : Math.PI / 2; m.scale.set(.9, 1.3, 1);
+      m.position.set((i - 1.5) * PITCH, y, sz * (H / 2 - 2.1)); root.add(m);
+    });
+  });
+}
 for (let c = 1; c <= D.cols; c++) {
-  coordLabels.push(label(String(c), V(c, .5, .05).add(new THREE.Vector3(0, 0, -1.3)), 'coord'));
+  coordLabels.push(label(CN(c), V(c, .5, .05).add(new THREE.Vector3(0, 0, -1.3)), 'coord'));
 }
 for (let r = 1; r <= D.rows; r++) {
-  coordLabels.push(label(String(r), V(.5, r, .05).add(new THREE.Vector3(-1.3, 0, 0)), 'coord'));
+  coordLabels.push(label(RN(r), V(.5, r, .05).add(new THREE.Vector3(-1.3, 0, 0)), 'coord'));
 }
 
 // ---- solder joints (bottom) for every used hole
@@ -322,69 +351,91 @@ function buildElko(p, g) {
   const cap = new THREE.Mesh(new THREE.CylinderGeometry(R * .97, R * .97, .2, 40), M.elkoTop);
   cap.position.set(mid.x, y0 + h + .05, mid.z); g.add(cap);
   [plus, minus].forEach(hh => stub(g, hh[0], hh[1], y0 + .3));
-  label('C4 10 µF (+ ' + plus.join(',') + ')', new THREE.Vector3(mid.x, y0 + h + 1.5, mid.z), '', g);
+  label('C4 10 µF (+ ' + HN(plus) + ')', new THREE.Vector3(mid.x, y0 + h + 1.5, mid.z), '', g);
 }
 function buildTerminal(t, g) {
   const holes = t.pads.map(n => D.pads.find(p => p.name === n));
   const xs = holes.map(p => hx(p.hole[0])), z = hz(holes[0].hole[1]);
   const x0 = Math.min(...xs) - PITCH, x1 = Math.max(...xs) + PITCH, depth = 2.9 * PITCH, h = 10;
+  const s = t.up ? -1 : 1, back = z - s * depth * .19;   // s: side the wires enter from
   const body = shadowed(new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 - .15, h * .62, depth), M.term));
   body.position.set((x0 + x1) / 2, h * .31, z); g.add(body);
   const upper = shadowed(new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 - .15, h * .38, depth * .62), M.term));
-  upper.position.set((x0 + x1) / 2, h * .62 + h * .19, z - depth * .19); g.add(upper);
+  upper.position.set((x0 + x1) / 2, h * .62 + h * .19, back); g.add(upper);
   holes.forEach(p => {
     const x = hx(p.hole[0]);
     const well = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.75, .6, 24), M.termDark);
-    well.position.set(x, h + .05, z - depth * .19); g.add(well);
+    well.position.set(x, h + .05, back); g.add(well);
     const screw = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, .5, 24), M.screw);
-    screw.position.set(x, h + .2, z - depth * .19); g.add(screw);
+    screw.position.set(x, h + .2, back); g.add(screw);
     const slot = new THREE.Mesh(new THREE.BoxGeometry(2.6, .3, .45), M.termDark);
-    slot.position.set(x, h + .45, z - depth * .19); slot.rotation.y = .6; g.add(slot);
+    slot.position.set(x, h + .45, back); slot.rotation.y = .6; g.add(slot);
     const mouth = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.0, .3), M.termDark);
-    mouth.position.set(x, 3.2, z + depth / 2 + .02); g.add(mouth);
+    mouth.position.set(x, 3.2, z + s * (depth / 2 + .02)); g.add(mouth);
     stub(g, p.hole[0], p.hole[1], .5);
-    label(p.label, new THREE.Vector3(x, 1.4, z + depth / 2 + 2.4), 'term', g);
+    label(p.label, new THREE.Vector3(x, 1.4, z + s * (depth / 2 + 2.4)), 'term', g);
   });
-  label(t.ref, new THREE.Vector3((x0 + x1) / 2, h + 2.4, z - depth * .19), 'term', g);
+  label(t.ref, new THREE.Vector3((x0 + x1) / 2, h + 2.4, back), 'term', g);
 }
 
+const partHoles = {};   // ref -> [{hole, text}] for the solder-side markers
 D.parts.forEach(p => {
   const g = new THREE.Group(); g.userData.ref = p.ref; root.add(g); partGroups[p.ref] = g;
   ({dip: buildDip, res_up: buildRes, disc: buildDisc, elko: buildElko})[p.kind](p, g);
+  partHoles[p.ref] = p.pins.map(q => ({hole: q.hole, text: (p.kind === 'dip' ? q.pin + ' · ' : p.kind === 'elko' ? (q.pin === 1 ? '+ ' : '− ') : '') + HN(q.hole)}));
 });
 D.terminals.forEach(t => {
   const g = new THREE.Group(); g.userData.ref = t.ref; root.add(g); partGroups[t.ref] = g;
   buildTerminal(t, g);
+  partHoles[t.ref] = t.pads.map(n => { const p = D.pads.find(x => x.name === n); return {hole: p.hole, text: p.label + ' · ' + HN(p.hole)}; });
 });
+// invisible discs under each lead so a part can also be picked from the solder side
+const hitGeo = new THREE.CylinderGeometry(1.1, 1.1, .6, 12), hitMat = new THREE.MeshBasicMaterial();
+Object.entries(partHoles).forEach(([ref, hs]) => hs.forEach(h => {
+  const m = new THREE.Mesh(hitGeo, hitMat); m.visible = false;
+  m.position.copy(V(h.hole[0], h.hole[1], -T - .4)); partGroups[ref].add(m);
+}));
 root.traverse(o => { if (o.isCSS2DObject && !coordLabels.includes(o)) labels.push(o); });
 coordLabels.forEach(o => o.visible = false);
 
 // ---- side panel tables
 const pt = document.getElementById('parts');
 D.parts.slice().sort((a, b) => a.ref.localeCompare(b.ref)).forEach(p => {
-  const holes = p.kind === 'dip' ? 'pin1 = ' + p.pins[0].hole.join(',') + ' (çentik yukarı)'
-    : p.pins.map(q => q.hole.join(',') + (p.kind === 'elko' ? (q.pin === 1 ? ' (+)' : ' (−)') : '')).join(' → ');
+  const holes = p.kind === 'dip' ? 'pin1 = ' + HN(p.pins[0].hole) + ' (çentik yukarı)'
+    : p.pins.map(q => HN(q.hole) + (p.kind === 'elko' ? (q.pin === 1 ? ' (+)' : ' (−)') : '')).join(' → ');
   pt.insertAdjacentHTML('beforeend', `<tr data-ref="${p.ref}"><td><b>${p.ref}</b></td><td>${p.value}</td><td class="mono">${holes}</td></tr>`);
 });
 D.terminals.forEach(t => {
-  const hs = t.pads.map(n => { const p = D.pads.find(x => x.name === n); return p.label + ' ' + p.hole.join(','); }).join(' · ');
+  const hs = t.pads.map(n => { const p = D.pads.find(x => x.name === n); return p.label + ' ' + HN(p.hole); }).join(' · ');
   pt.insertAdjacentHTML('beforeend', `<tr data-ref="${t.ref}"><td><b>${t.ref}</b></td><td>5,08 mm</td><td class="mono">${hs}</td></tr>`);
 });
 const wt = document.getElementById('wires');
 const byNet = {};
 D.wires.forEach(w => (byNet[w.net] = byNet[w.net] || []).push(w));
 Object.entries(byNet).forEach(([net, ws]) => {
-  wt.insertAdjacentHTML('beforeend', `<tr data-net="${net}"><td><span class="sw" style="background:${D.colors[net]}"></span>${NET_TR[net] || net}</td><td class="mono">${ws.map(w => w.a.join(',') + '–' + w.b.join(',')).join('<br>')}</td></tr>`);
+  wt.insertAdjacentHTML('beforeend', `<tr data-net="${net}"><td><span class="sw" style="background:${D.colors[net]}"></span>${NET_TR[net] || net}</td><td class="mono">${ws.map(w => HN(w.a) + '–' + HN(w.b)).join('<br>')}</td></tr>`);
 });
 
 // ---- highlight
 let selected = null;
 const emissive = new THREE.Color(0x2563eb);
+const marks = new THREE.Group(), markLabels = [];
+root.add(marks);
+const markGeo = new THREE.RingGeometry(1.05, 1.5, 28), markMat = new THREE.MeshBasicMaterial({color: 0x2f7bff, side: THREE.DoubleSide});
 function select(ref) {
   if (selected) partGroups[selected].traverse(o => { if (o.isMesh && o.userData.em) { o.material = o.userData.em; delete o.userData.em; } });
   document.querySelectorAll('tr.sel').forEach(r => r.classList.remove('sel'));
+  marks.clear(); markLabels.forEach(l => l.element.remove()); markLabels.length = 0;
   selected = selected === ref ? null : ref;
   if (!selected) return;
+  // mark the part's holes on the solder side, named as on the board
+  partHoles[selected].forEach(h => {
+    const m = new THREE.Mesh(markGeo, markMat);
+    m.rotation.x = Math.PI / 2; m.position.copy(V(h.hole[0], h.hole[1], -T - .03)); marks.add(m);
+    const l = label(h.text, V(h.hole[0], h.hole[1], -T - 1.2).add(new THREE.Vector3(0, 0, -1.6)), 'hi', marks);
+    markLabels.push(l);
+  });
+  applyLabels();
   partGroups[selected].traverse(o => {
     if (o.isMesh && !Array.isArray(o.material)) { o.userData.em = o.material; o.material = o.material.clone(); o.material.emissive = emissive; o.material.emissiveIntensity = .45; }
   });
@@ -407,8 +458,8 @@ renderer.domElement.addEventListener('pointerup', e => {
 
 // ---- toolbar
 // bottom: camera just behind the -z side so the terminals stay at the bottom of the
-// screen and columns come out mirrored, exactly like compact_bottom.svg
-const views = {iso: [-20, 58, 34], top: [0, 64, .01], bottom: [0, -64, -.01]};
+// screen and columns come out mirrored, exactly like <layout>_bottom.svg
+const views = D.views;
 const fit = () => Math.max(1, .9 / camera.aspect);   // back off on narrow / portrait viewports
 let flyFrom = null, flyTo = null, flyT = 1, current = 'iso', showLabels = true, showCoords = false;
 function applyLabels() {
@@ -416,10 +467,11 @@ function applyLabels() {
   // part labels sit above the board and would float over the solder side, so hide them there
   labels.forEach(l => l.visible = showLabels && (!under || l.element.classList.contains('term')));
   coordLabels.forEach(l => { l.visible = showCoords; l.position.y = under ? -T - .9 : .05; });
+  markLabels.forEach(l => l.visible = under);   // hole names of the selected part: solder side only
 }
 function go(name) {
   current = name;
-  flyFrom = camera.position.clone(); flyTo = new THREE.Vector3(...views[name]).multiplyScalar(fit()); flyT = 0;
+  flyFrom = camera.position.clone(); flyTo = new THREE.Vector3(...views[name]).multiplyScalar(fit()).add(TGT).sub(new THREE.Vector3(0, 2, 0)); flyT = 0;
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === name));
   applyLabels();
 }
@@ -427,6 +479,7 @@ document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => go(b.dat
 const toggle = (id, fn) => { const b = document.getElementById(id); b.onclick = () => { b.classList.toggle('on'); fn(b.classList.contains('on')); }; };
 toggle('tLabels', on => { showLabels = on; applyLabels(); });
 toggle('tCoords', on => { showCoords = on; applyLabels(); });
+if (D.coords) document.getElementById('tCoords').click();   // board labels on by default
 toggle('tNets', on => wireMeshes.forEach(m => m.material = on ? wireMats[m.userData.net] : M.solder));
 toggle('tSpin', on => controls.autoRotate = on);
 controls.autoRotateSpeed = 1.2;
@@ -438,7 +491,7 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
-camera.position.set(...views.iso).multiplyScalar(fit());
+camera.position.set(...views.iso).multiplyScalar(fit()).add(TGT).sub(new THREE.Vector3(0, 2, 0));
 (function loop() {
   requestAnimationFrame(loop);
   if (flyT < 1) {

@@ -1156,15 +1156,16 @@ If the amp hums when the circuit is connected, it is likely a ground loop throug
 
 Do not connect a potentially negative guitar signal directly to the ESP32.
 
-## Perfboard build (9 × 9 holes, 3D view)
+## Perfboard builds (3D view)
 
-The most compact hand-wired version fits on a 9 × 9-hole perfboard (22.9 mm square). Files are in `hardware/perfboard/`:
+Two hand-wired layouts of the same circuit, both checked against the netlist and for part collisions. Files are in `hardware/perfboard/`:
 
-| File | Content |
-|---|---|
-| `compact_3d.html` | Interactive 3D view: part placement, solder-side wires, assembly steps |
-| `compact_top.svg` | Component side (parts, hole coordinates) |
-| `compact_bottom.svg` | Solder side (wire bridges, mirrored) |
+| Layout | Board | 3D view | Drawings |
+|---|---|---|---|
+| Compact | 9 × 9 holes, 22.9 mm square; the terminals overhang the sides by ~1.3 mm | `compact_3d.html` | `compact_top.svg`, `compact_bottom.svg` |
+| Strip | 20 × 80 mm board, 6 × 28 holes; uses rows 28–12, rows 1–10 stay free (cut between 9 and 10 if you want it shorter) | `strip_3d.html` | `strip_top.svg`, `strip_bottom.svg` |
+
+`*_top.svg` is the component side, `*_bottom.svg` the solder side (wire bridges, mirrored). The strip drawings show the whole 20 × 80 mm board to scale, including the mounting holes and the oval pads at both ends. The strip layout names holes the way they are printed on that board: columns **f–a** (a next to the row numbers) and rows **28–1**, held with row 28 at the top (e.g. U1 pin 1 = `e25`). The compact layout uses (column, row) numbers.
 
 Opening the 3D view: serve the folder locally and open the page in a browser. Run from the repository root:
 
@@ -1172,7 +1173,7 @@ Opening the 3D view: serve the folder locally and open the page in a browser. Ru
 python3 -m http.server 8765 --bind 127.0.0.1 --directory hardware/perfboard
 ```
 
-Then open <http://127.0.0.1:8765/compact_3d.html>. Stop the server with Ctrl+C. The page loads Three.js from cdn.jsdelivr.net, so it needs an internet connection. GitHub only shows the HTML source, not the 3D view.
+Then open <http://127.0.0.1:8765/compact_3d.html> or <http://127.0.0.1:8765/strip_3d.html>. The **9×9 kompakt / 20×80 şerit** switch at the top of the side panel jumps between the two. Stop the server with Ctrl+C. The page loads Three.js from cdn.jsdelivr.net, so it needs an internet connection. GitHub only shows the HTML source, not the 3D view.
 
 In the 3D view: drag to rotate, scroll to zoom, right-drag to pan. The page labels are Turkish:
 
@@ -1180,11 +1181,11 @@ In the 3D view: drag to rotate, scroll to zoom, right-drag to pan. The page labe
 |---|---|
 | **3B / Üst / Alt (lehim)** | Iso, top and bottom (solder side, as seen when the board is flipped) views |
 | **Etiketler** | Part labels on/off |
-| **Koordinat** | Hole coordinates (column, row) on/off |
+| **Koordinat** | Hole coordinates on/off (on by default for the strip) |
 | **Net renkleri** | Colour wires by net |
 | **Döndür** | Auto-rotate |
 
-Click a part or wire in the scene, or a row in the side tables, to highlight it.
+Click a part in the scene (from above, or its solder joint from below) or a row in the side tables to highlight it. Its holes are also ringed on the solder side, and the **Alt (lehim)** view names each one (e.g. `1 · e25` for U1 pin 1), so you can find them with the board flipped.
 
 Regenerating after a layout change in `make_perfboard.py`:
 
@@ -1193,10 +1194,10 @@ python3 hardware/perfboard/make_perfboard.py
 ```
 
 ```bash
-python3 hardware/perfboard/render_compact_3d.py
+python3 hardware/perfboard/render_3d.py
 ```
 
-The first command checks the netlist and part collisions and writes the SVGs; the second refuses to run if the layout has errors and rewrites `compact_3d.html`.
+The first command checks every layout (netlist, part collisions, leads under other parts' bodies) and writes the SVGs; the second refuses to run if a layout has errors and rewrites `compact_3d.html` and `strip_3d.html` (`render_3d.py strip` renders only one).
 
 ## Guitar input monitoring
 

@@ -8,7 +8,10 @@ column; every hole a wire passes is soldered to it. A part may straddle a
 wire (its leads on either side, its body above it).
 
 Layouts:
-  mini      12 x 13 holes (~30 x 33 mm), standing resistors, J2/J1 screw
+  compact   9 x 9 holes (22.9 mm square), standing resistors, J2/J1 terminals
+  strip     20 x 80 mm strip board (6 x 28 holes, labels a-f / 1-28 as
+            printed on it); uses 17 of the 28 rows, J1 and J2 at opposite ends
+  mini     12 x 13 holes (~30 x 33 mm), standing resistors, J2/J1 screw
             terminals (5.08 mm) on the bottom edge like the user's drawing
   standard  19 x 12 holes (~48 x 30 mm), resistors lying flat, wire pads
 
@@ -76,6 +79,58 @@ LAYOUTS = {
             ("GND",   (5, 9), (7, 9)),
             ("GND",   (7, 9), (8, 9)),
             ("GND",   (8, 9), (8, 3)),
+        ],
+    ),
+    # 20 x 80 mm strip board: 6 x 28 holes, columns f..a and rows 28..1 as
+    # printed on the board (photo orientation: 'a' next to the row numbers,
+    # row 28 at the top). Uses rows 28..12; J1 (GND/VCC) faces out of the
+    # row-28 end, J2 (GPIO34/GTIP/Sleeve) faces toward row 1. The 3-way J2
+    # spans the full 15.2 mm, the board is 20 mm wide, so nothing overhangs.
+    "strip": dict(
+        cols=6, rows=28, bodies=True,
+        board_mm=(20.0, 80.0),
+        col_labels=list("fedcba"), row_labels=[str(29 - r) for r in range(1, 29)],
+        parts={
+            "U1": ("MCP6002", "dip", [(1, (2, 4), "OUTA"), (2, (2, 5), "OUTA"), (3, (2, 6), "INP"),
+                                      (4, (2, 7), "GND"), (5, (5, 7), "VBIAS"), (6, (5, 6), "NB"),
+                                      (7, (5, 5), "NB"), (8, (5, 4), "3V3")]),
+            "R1": ("1k", "res_up", [(1, (1, 8), "OUTA"), (2, (1, 9), "OUT")]),
+            "R2": ("100k", "res_up", [(2, (3, 8), "INP"), (1, (3, 10), "NIN")]),
+            "R3": ("2.2M", "res_up", [(2, (5, 12), "VBIAS"), (1, (3, 12), "NIN")]),
+            "R4": ("100k", "res_up", [(1, (5, 8), "VBIAS"), (2, (4, 8), "GND")]),
+            "R5": ("100k", "res_up", [(1, (6, 9), "3V3"), (2, (5, 9), "VBIAS")]),
+            "C1": ("100nF", "disc", [(1, (6, 3), "3V3"), (2, (4, 3), "GND")]),
+            "C2": ("22nF", "disc", [(1, (2, 12), "OUT"), (2, (2, 10), "GND")]),
+            "C3": ("100nF", "disc", [(1, (3, 15), "TIP"), (2, (3, 13), "NIN")]),
+            "C4": ("10µF", "elko", [(1, (5, 10), "VBIAS"), (2, (4, 10), "GND")]),
+        },
+        pads={
+            "GND": ((4, 1), "GND", "GND"),
+            "3V3": ((6, 1), "3V3", "VCC"),
+            "OUT": ((1, 17), "OUT", "GPIO34"),
+            "TIP": ((3, 17), "TIP", "GTIP"),
+            "SLV": ((5, 17), "GND", "Sleeve"),
+        },
+        # optional third item: "up" = wire entry toward row 0 (default: toward the last row)
+        terminals=[("J1", ["GND", "3V3"], "up"), ("J2", ["OUT", "TIP", "SLV"])],
+        wires=[
+            ("GND",   (4, 1),  (4, 17)),
+            ("GND",   (4, 17), (5, 17)),
+            ("GND",   (2, 7),  (2, 10)),
+            ("GND",   (2, 9),  (4, 9)),
+            ("3V3",   (6, 1),  (6, 9)),
+            ("3V3",   (5, 4),  (6, 4)),
+            ("OUTA",  (2, 4),  (2, 5)),
+            ("OUTA",  (2, 5),  (1, 5)),
+            ("OUTA",  (1, 5),  (1, 8)),
+            ("OUT",   (1, 9),  (1, 17)),
+            ("OUT",   (1, 12), (2, 12)),
+            ("INP",   (2, 6),  (3, 6)),
+            ("INP",   (3, 6),  (3, 8)),
+            ("NIN",   (3, 10), (3, 13)),
+            ("TIP",   (3, 15), (3, 17)),
+            ("NB",    (5, 5),  (5, 6)),
+            ("VBIAS", (5, 7),  (5, 12)),
         ],
     ),
     # Recommended: guitar on a 2-way terminal (left), ESP32 on a 3-way
@@ -218,6 +273,12 @@ COLOR = {"GND": "#222222", "3V3": "#d63a3a", "VBIAS": "#8a5cd6", "OUT": "#1f9d55
 NET_TR = {"GND": "GND", "3V3": "3.3V", "VBIAS": "VBIAS 1.65V", "OUT": "GPIO34 çıkışı",
           "OUTA": "Ses sinyali", "TIP": "Gitar girişi"}
 
+def hole_name(L, h):
+    """Hole as printed on the board (e.g. 'c28') when the layout has labels, else 'col,row'."""
+    if "col_labels" in L:
+        return L["col_labels"][h[0] - 1] + L["row_labels"][h[1] - 1]
+    return "%d,%d" % h
+
 def holes_of(a, b):
     (c1, r1), (c2, r2) = a, b
     assert c1 == c2 or r1 == r2, (a, b)
@@ -297,13 +358,23 @@ def footprints(L):
                 rect(ref, cx - 0.99, cx + 0.99, cy - 0.5, cy + 0.5)
             else:
                 rect(ref, cx - 0.5, cx + 0.5, cy - 0.99, cy + 0.99)
-    for ref, names in L["terminals"]:
+    for ref, names, *_ in L["terminals"]:
         hs = [L["pads"][n][0] for n in names]
         rect(ref, hs[0][0] - 1, hs[-1][0] + 1, hs[0][1] - 1.45, hs[0][1] + 1.45)
     return shapes
 
 def body_errors(L):
     errors, shapes, step = [], footprints(L), 0.02
+    # a lead or pad may not sit in a hole covered by another part's body
+    owner = {h: ref for ref, (_, _, pins) in L["parts"].items() for _, h, _ in pins}
+    for ref, names, *_ in L["terminals"]:
+        owner.update({L["pads"][n][0]: ref for n in names})
+    for name in L["pads"]:
+        owner.setdefault(L["pads"][name][0], name)
+    for h, ref in owner.items():
+        for na, _, fa in shapes:
+            if na != ref and fa(*h):
+                errors.append("%s lead in hole %s is under the body of %s" % (ref, hole_name(L, h), na))
     for i, (na, ba, fa) in enumerate(shapes):
         if not na.startswith("J"):
             x0, x1, y0, y1 = ba
@@ -334,34 +405,63 @@ def svg(L, bottom):
         return M + (cols + 1 - c if bottom else c) * P
     def Y(r):
         return M + r * P
+    board = L.get("board_mm")
+    pad_fill, axis_fill = "#d88a3c", "#555"
+    if board:   # draw the real board outline (mm to scale), shifted down so it clears the title
+        k = P / 2.54
+        bw, bh = board[0] * k, board[1] * k
+        bcx, bcy = M + (cols + 1) / 2 * P, M + (rows + 1) / 2 * P
+        dy = 40 - (bcy - bh / 2)
+        W = max(W, bcx + bw / 2 + 24 + table_w, 2 * M + 400)
+        H = int(bcy + bh / 2 + dy + 110)
+        pad_fill, axis_fill = "#cfd4da", "#e6f2ea"
     o = ['<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d" '
          'font-family="Menlo,Consolas,monospace">' % (W, H, W, H),
-         '<rect width="100%" height="100%" fill="#ffffff"/>',
-         '<rect x="%d" y="%d" width="%d" height="%d" rx="6" fill="#c9a26b"/>'
-         % (M + P // 2, M + P // 2, cols * P, rows * P)]
+         '<rect width="100%" height="100%" fill="#ffffff"/>']
+    if not board:
+        o.append('<rect x="%d" y="%d" width="%d" height="%d" rx="6" fill="#c9a26b"/>'
+                 % (M + P // 2, M + P // 2, cols * P, rows * P))
     title = "LEHİM TARAFI (alttan, ayna görüntüsü)" if bottom else "PARÇA TARAFI (üstten)"
     o.append('<text x="%d" y="24" font-size="17" font-weight="bold" fill="#222">%s</text>' % (M, title))
+    if board:
+        o.append('<g transform="translate(0,%.1f)">' % dy)
+        o.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="5" fill="#1d7a45"/>'
+                 % (bcx - bw / 2, bcy - bh / 2, bw, bh))
+        for sy in (-1, 1):   # 2 mm mounting holes 2 mm from the corners, 4 oval pads per end
+            for sx in (-1, 1):
+                o.append('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#ffffff" stroke="#145c33"/>'
+                         % (bcx + sx * (bw / 2 - 2 * k), bcy + sy * (bh / 2 - 2 * k), k))
+            for i in range(4):
+                o.append('<ellipse cx="%.1f" cy="%.1f" rx="%.1f" ry="%.1f" fill="#cfd4da"/>'
+                         % (bcx + (i - 1.5) * P, bcy + sy * (bh / 2 - 2.1 * k), 0.9 * k, 1.3 * k))
+        o.append('<text x="%.1f" y="%.1f" font-size="12" fill="#222" text-anchor="middle">'
+                 'kart %g × %g mm</text>' % (bcx, bcy + bh / 2 + 18, board[0], board[1]))
+    col_name = L.get("col_labels") or [str(c) for c in range(1, cols + 1)]
+    row_name = L.get("row_labels") or [str(r) for r in range(1, rows + 1)]
     for c in range(1, cols + 1):
         for y in (M + P // 2 - 6, M + (rows + 1) * P - P // 2 + 18):
-            o.append('<text x="%d" y="%d" font-size="11" fill="#555" text-anchor="middle">%d</text>'
-                     % (X(c), y, c))
+            o.append('<text x="%d" y="%d" font-size="11" fill="%s" text-anchor="middle">%s</text>'
+                     % (X(c), y, axis_fill, col_name[c - 1]))
     for r in range(1, rows + 1):
         for x in (M + P // 2 - 14, M + (cols + 1) * P - P // 2 + 14):
-            o.append('<text x="%d" y="%d" font-size="11" fill="#555" text-anchor="middle" '
-                     'dominant-baseline="central">%d</text>' % (x, Y(r), r))
+            o.append('<text x="%d" y="%d" font-size="11" fill="%s" text-anchor="middle" '
+                     'dominant-baseline="central">%s</text>' % (x, Y(r), axis_fill, row_name[r - 1]))
     for c in range(1, cols + 1):
         for r in range(1, rows + 1):
-            o.append('<circle cx="%d" cy="%d" r="8" fill="#d88a3c"/><circle cx="%d" cy="%d" r="3" fill="#fff"/>'
-                     % (X(c), Y(r), X(c), Y(r)))
+            o.append('<circle cx="%d" cy="%d" r="8" fill="%s"/><circle cx="%d" cy="%d" r="3" fill="#fff"/>'
+                     % (X(c), Y(r), pad_fill, X(c), Y(r)))
     # terminal block bodies (top view), drawn under everything else
     if not bottom:
-        for ref, names in L["terminals"]:
+        for ref, names, *facing in L["terminals"]:
+            up = facing == ["up"]
             hs = [L["pads"][n][0] for n in names]
             x0, x1 = X(hs[0][0]) - P + 3, X(hs[-1][0]) + P - 3
             o.append('<rect x="%d" y="%d" width="%d" height="%d" rx="5" fill="#2f8a5f" stroke="#1b5e3d" '
-                     'stroke-width="2" opacity="0.9"/>' % (x0, Y(hs[0][1]) - 0.75 * P, x1 - x0, 1.9 * P))
+                     'stroke-width="2" opacity="0.9"/>'
+                     % (x0, Y(hs[0][1]) - (1.15 if up else 0.75) * P, x1 - x0, 1.9 * P))
             o.append('<text x="%d" y="%d" font-size="13" font-weight="bold" fill="#fff" '
-                     'text-anchor="middle">%s</text>' % ((x0 + x1) / 2, Y(hs[0][1]) + 0.95 * P, ref))
+                     'text-anchor="middle">%s</text>'
+                     % ((x0 + x1) / 2, Y(hs[0][1]) + (-0.7 if up else 0.95) * P, ref))
     # wires
     for net, a, b in L["wires"]:
         o.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-width="%d" '
@@ -435,13 +535,18 @@ def svg(L, bottom):
     # value table
     if not bottom:
         tx0, ty0 = M + (cols + 1) * P + 24, M + P // 2 + 6
+        if board:
+            tx0 = max(tx0, bcx + bw / 2 + 20)
         o.append('<text x="%d" y="%d" font-size="13" font-weight="bold" fill="#222">Parça  Değer   Delikler</text>' % (tx0, ty0))
         for i, (ref, (value, kind, pins)) in enumerate(sorted(L["parts"].items())):
-            holes = " ".join("%d,%d" % h for _, h, _ in pins) if kind != "dip" else "pin1 = %d,%d" % pins[0][1]
+            holes = (" ".join(hole_name(L, h) for _, h, _ in pins) if kind != "dip"
+                     else "pin1 = " + hole_name(L, pins[0][1]))
             o.append('<text x="%d" y="%d" font-size="12" fill="#222">%-5s  %-6s  %s</text>'
                      % (tx0, ty0 + 22 * (i + 1), ref, value, holes))
     # legend
     ly, x = M + (rows + 1) * P + 30, M
+    if board:
+        ly = bcy + bh / 2 + 44
     for net in ("GND", "3V3", "VBIAS", "OUT", "OUTA", "TIP"):
         wtxt = 28 + len(NET_TR[net]) * 7.5 + 18
         if x + wtxt > W - 10:
@@ -453,6 +558,8 @@ def svg(L, bottom):
     note = ("Kesikli çizgiler alttaki tellerdir." if not bottom else
             "Gri: telin lehimlendiği delik. Siyah: parça bacağı.")
     o.append('<text x="%d" y="%d" font-size="12" fill="#444">%s</text>' % (M, ly + 24, note))
+    if board:
+        o.append("</g>")
     o.append("</svg>")
     return "\n".join(o)
 
