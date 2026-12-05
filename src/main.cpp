@@ -56,7 +56,6 @@ static constexpr uint8_t  LED_DATA_PIN = 9;    // XIAO D10 = GPIO9 -> WS2812B DI
 static constexpr uint8_t  LED_DATA_PIN = 18;   // GPIO18 -> WS2812B DIN
 #define LED_PIN_LABEL "GPIO18"
 #endif
-static constexpr uint16_t NUM_LEDS     = 16;
 #define LED_TYPE     WS2812B
 #define COLOR_ORDER  GRB
 
@@ -68,8 +67,11 @@ static const char* MDNS_NAME = "guitar";       // http://guitar.local/
 static constexpr uint32_t FRAME_MS     = 16;   // ~60 FPS
 static constexpr uint32_t HEARTBEAT_MS = 5000;
 
-CRGB         leds[NUM_LEDS];
+// Sized for the longest strip; Settings::ledCount says how many are fitted.
+// FastLED always sends the whole buffer and LEDs past ledCount stay black.
+CRGB         leds[MAX_LED_COUNT];
 EffectEngine engine;
+uint8_t      activeLeds = 0;   // ledCount the engine was started with
 
 static void printAdc() {
   const AudioInput::Stats a = AudioInput::stats();
@@ -107,7 +109,7 @@ static void handleSerial() {
       if (Presets::apply(i)) Serial.printf("preset %s\n", Presets::name(i));
       else                   Serial.println(F("error no such preset"));
     } else if (line == "leds") {
-      for (uint16_t i = 0; i < NUM_LEDS; i++) {
+      for (uint16_t i = 0; i < activeLeds; i++) {
         Serial.printf("%02x%02x%02x ", leds[i].r, leds[i].g, leds[i].b);
       }
       Serial.println();
@@ -161,19 +163,20 @@ void setup() {
                 ESP.getChipModel(), ESP.getChipRevision(), ESP.getChipCores(),
                 ESP.getCpuFreqMHz(), ESP.getFreeHeap());
 
-  FastLED.addLeds<LED_TYPE, LED_DATA_PIN, COLOR_ORDER>(leds, NUM_LEDS)
+  FastLED.addLeds<LED_TYPE, LED_DATA_PIN, COLOR_ORDER>(leds, MAX_LED_COUNT)
          .setCorrection(TypicalLEDStrip);
   FastLED.setBrightness(64);
   FastLED.clear(true);
 
   ConfigStore::begin();
-  engine.begin(leds, NUM_LEDS);
+  activeLeds = ConfigStore::snapshot().ledCount;
+  engine.begin(leds, activeLeds);
 
   WiFi.mode(WIFI_AP);
   WiFi.softAP(AP_SSID, AP_PASS);
   if (MDNS.begin(MDNS_NAME)) MDNS.addService("http", "tcp", 80);
 
-  webPortalBegin(leds, NUM_LEDS);
+  webPortalBegin(leds, MAX_LED_COUNT);
 
   const bool audioOk = AudioInput::begin();
   if (audioOk) {
@@ -205,6 +208,15 @@ void loop() {
     lastFrame = now;
     const Settings s = ConfigStore::snapshot();
 
+    // LED count changed on the web page: blank the whole strip and restart
+    // the effects (their state is sized to the old length).
+    if (s.ledCount != activeLeds) {
+      activeLeds = s.ledCount;
+      fill_solid(leds, MAX_LED_COUNT, CRGB::Black);
+      engine = EffectEngine();
+      engine.begin(leds, activeLeds);
+    }
+
     // Attacks arrive as a counter from the audio task; an attack is "new"
     // for exactly one frame (the refractory period is longer than a frame).
     static uint32_t seenAttacks = 0;
@@ -223,6 +235,7 @@ void loop() {
     const bool tunerActive = TunerMode::active();
     if (tunerActive) engine.renderTuner(s, now, audio);
     else             engine.render(s, now, audio);
+    fill_solid(leds + activeLeds, MAX_LED_COUNT - activeLeds, CRGB::Black);
     FastLED.setBrightness(tunerActive ? max(s.brightness, (uint8_t)32)
                                       : (s.power ? s.brightness : 0));
     FastLED.show();

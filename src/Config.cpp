@@ -32,6 +32,7 @@ static RGBColor fromHex(const char* s) {
 
 void ConfigStore::setDefaults() {
   Settings d{};
+  d.ledCount    = MAX_LED_COUNT;
   d.power       = true;
   d.brightness  = 64;
   d.mode        = MODE_VU;       // audio-reactive default for the guitar input
@@ -96,6 +97,7 @@ void ConfigStore::loop() {
 String ConfigStore::toJson() {
   const Settings s = snapshot();
   JsonDocument doc;
+  doc["ledCount"]    = s.ledCount;
   doc["power"]       = s.power;
   doc["brightness"]  = s.brightness;
   doc["mode"]        = s.mode;
@@ -128,6 +130,7 @@ bool ConfigStore::fromJson(const String& body, String& err) {
   Settings next = snapshot();
 
   // Partial updates are allowed: only keys present in the body change.
+  if (!doc["ledCount"].isNull())    next.ledCount   = constrain(doc["ledCount"].as<int>(), 1, (int)MAX_LED_COUNT);
   if (!doc["power"].isNull())       next.power      = doc["power"].as<bool>();
   if (!doc["brightness"].isNull())  next.brightness = constrain(doc["brightness"].as<int>(), 0, 255);
   if (!doc["mode"].isNull())        next.mode       = constrain(doc["mode"].as<int>(), 0, (int)MODE_COUNT - 1);

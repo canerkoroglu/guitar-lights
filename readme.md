@@ -885,7 +885,9 @@ Password      : guitarled
 URL           : http://192.168.4.1/   (or http://guitar.local/ on macOS/iOS)
 ```
 
-The page shows a live preview of the 16 LEDs and controls power, brightness, effect, speed, trail length, static color, a **note → color** table (12 pitch classes, C to B, any octave), and the **pitch → position** range (lowest/highest note on the strip, plus a reverse switch for how the strip is mounted). Mappings are per single note, not per chord, because chord recognition is out of scope.
+The page shows a live preview of the LEDs and controls power, brightness, **LED count**, effect, speed, trail length, static color, a **note → color** table (12 pitch classes, C to B, any octave), and the **pitch → position** range (lowest/highest note on the strip, plus a reverse switch for how the strip is mounted). Mappings are per single note, not per chord, because chord recognition is out of scope.
+
+**LED count** (8, 10 or 16) sets how many LEDs are on the strip, with no rebuild. Every effect, the pitch → position range and the tuner spread over that many LEDs; the rest of the 16-LED buffer stays black. Changing it blanks the strip and restarts the effect. **Reset defaults** keeps the LED count, since it describes the strip rather than an effect. Over USB serial any count from 1 to 16 can be set, e.g. `{"ledCount":12}`; the page then adds 12 to the list.
 
 Effects (the number is what saved settings store; new effects are only ever appended):
 

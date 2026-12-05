@@ -40,7 +40,12 @@ enum EffectMode : uint8_t {
 
 struct RGBColor { uint8_t r, g, b; };
 
+// LED buffer size. The strip length in use is Settings::ledCount (1..this);
+// the web page offers 8, 10 and 16.
+constexpr uint8_t MAX_LED_COUNT = 16;
+
 struct Settings {
+  uint8_t  ledCount;           // LEDs on the strip, 1..MAX_LED_COUNT
   bool     power;              // master on/off
   uint8_t  brightness;         // 0..255
   uint8_t  mode;               // EffectMode
