@@ -1,5 +1,7 @@
 #include "AudioInput.h"
+#if CONFIG_IDF_TARGET_ESP32
 #include <driver/i2s.h>
+#endif
 #include <driver/adc.h>
 #include <esp_adc_cal.h>
 #include <math.h>
@@ -7,8 +9,18 @@
 #include "AudioDsp.h"
 
 /*
+ * Both chips sample at 32 kHz and average pairs of samples to 16 kHz:
+ * this keeps one pipeline for both and lowers ADC noise.
+ *
+ * ESP32-S3 (XIAO ESP32S3): the S3 has no I2S built-in ADC mode, so the ADC
+ * digital controller writes 4-byte results (12-bit data, unit, channel)
+ * into DMA. Results from any other unit/channel are dropped. A pair can
+ * straddle two reads, so a pending half-pair is carried over. The driver
+ * reports ESP_ERR_INVALID_STATE with valid data when its buffer overflowed;
+ * that still counts as a successful read.
+ *
  * ESP32 I2S built-in ADC notes (Arduino-ESP32 2.0.14 / IDF 4.4), measured
- * on this board:
+ * on the ESP32 DevKit:
  *
  * - The I2S master clock divider is 8 bits. In ADC mode the driver needs
  *   160 MHz / (rate * 32), which only fits for rates >= ~19.6 kHz; at
@@ -25,12 +37,10 @@
 
 namespace {
 
-constexpr i2s_port_t     I2S_PORT  = I2S_NUM_0;
-constexpr adc1_channel_t CHANNEL   = ADC1_CHANNEL_6;   // GPIO34
-constexpr uint32_t       I2S_RATE  = AudioInput::SAMPLE_RATE * 2;
-constexpr size_t         DMA_LEN   = 512;              // raw samples per DMA buffer (16 ms)
+constexpr uint32_t       RAW_RATE  = AudioInput::SAMPLE_RATE * 2;   // pairs are averaged
+constexpr size_t         DMA_LEN   = 512;              // raw samples per read (16 ms)
 constexpr uint32_t       WINDOW_US = 250000;           // statistics window
-constexpr TickType_t     READ_TIMEOUT = pdMS_TO_TICKS(500);
+constexpr uint32_t       READ_TIMEOUT_MS = 500;
 constexpr uint8_t        RECOVERY_ERRORS = 3;
 constexpr uint16_t       ADC_RAIL_MARGIN = 8;
 constexpr float          DC_POLE   = 0.995f;           // DC blocker, ~13 Hz corner at 16 kHz
@@ -49,10 +59,81 @@ float rawToV(int raw) {
   return esp_adc_cal_raw_to_voltage((uint32_t)constrain(raw, 0, 4095), &cal) / 1000.0f;
 }
 
+// ---- ADC capture backends ----------------------------------------------
+// startAdc() / stopAdc() own the hardware; readBlock() blocks for up to
+// READ_TIMEOUT and fills `out` with 16 kHz samples (averaged pairs), at most
+// DMA_LEN / 2 of them. It returns false on a driver error or timeout.
+
+#if CONFIG_IDF_TARGET_ESP32S3
+
+constexpr adc1_channel_t CHANNEL     = ADC1_CHANNEL_0;   // GPIO1, XIAO pin D0
+constexpr uint32_t       RESULT_SIZE = SOC_ADC_DIGI_RESULT_BYTES;   // 4 bytes per sample
+constexpr uint32_t       FRAME_BYTES = 1024;             // DMA interrupt every 256 samples (8 ms)
+constexpr uint32_t       STORE_BYTES = 8 * FRAME_BYTES;  // driver buffer, 64 ms
+int pendingHalf = -1;   // first sample of a pair that ended a read
+
+bool startAdc() {
+  pendingHalf = -1;
+  adc_digi_init_config_t init = {};
+  init.max_store_buf_size = STORE_BYTES;
+  init.conv_num_each_intr = FRAME_BYTES;
+  init.adc1_chan_mask     = BIT(CHANNEL);
+  init.adc2_chan_mask     = 0;
+  if (adc_digi_initialize(&init) != ESP_OK) return false;
+
+  adc_digi_pattern_config_t pattern = {};
+  pattern.atten     = ADC_ATTEN_DB_11;
+  pattern.channel   = CHANNEL;
+  pattern.unit      = 0;                                 // 0 = ADC1 in the pattern table
+  pattern.bit_width = SOC_ADC_DIGI_MAX_BITWIDTH;
+
+  adc_digi_configuration_t cfg = {};
+  cfg.conv_limit_en  = false;
+  cfg.conv_limit_num = 250;
+  cfg.pattern_num    = 1;
+  cfg.adc_pattern    = &pattern;
+  cfg.sample_freq_hz = RAW_RATE;
+  cfg.conv_mode      = ADC_CONV_SINGLE_UNIT_1;
+  cfg.format         = ADC_DIGI_OUTPUT_FORMAT_TYPE2;
+  if (adc_digi_controller_configure(&cfg) != ESP_OK || adc_digi_start() != ESP_OK) {
+    adc_digi_deinitialize();
+    return false;
+  }
+  return true;
+}
+
+void stopAdc() {
+  adc_digi_stop();
+  adc_digi_deinitialize();
+}
+
+bool readBlock(uint16_t* out, size_t& count) {
+  static uint8_t buf[DMA_LEN * RESULT_SIZE];
+  uint32_t bytes = 0;
+  const esp_err_t r = adc_digi_read_bytes(buf, sizeof(buf), &bytes, READ_TIMEOUT_MS);
+  count = 0;
+  if ((r != ESP_OK && r != ESP_ERR_INVALID_STATE) || bytes == 0) return false;
+
+  for (uint32_t i = 0; i + RESULT_SIZE <= bytes; i += RESULT_SIZE) {
+    const adc_digi_output_data_t* d = reinterpret_cast<const adc_digi_output_data_t*>(&buf[i]);
+    if (d->type2.unit != 0 || d->type2.channel != CHANNEL) continue;
+    const int v = d->type2.data;
+    if (pendingHalf < 0) { pendingHalf = v; continue; }
+    if (count < DMA_LEN / 2) out[count++] = (uint16_t)((pendingHalf + v + 1) / 2);
+    pendingHalf = -1;
+  }
+  return true;
+}
+
+#else  // ESP32: I2S peripheral in built-in ADC mode
+
+constexpr i2s_port_t     I2S_PORT  = I2S_NUM_0;
+constexpr adc1_channel_t CHANNEL   = ADC1_CHANNEL_6;   // GPIO34
+
 i2s_config_t makeI2sConfig() {
   i2s_config_t cfg = {};
   cfg.mode                 = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_RX | I2S_MODE_ADC_BUILT_IN);
-  cfg.sample_rate          = I2S_RATE;
+  cfg.sample_rate          = RAW_RATE;
   cfg.bits_per_sample      = I2S_BITS_PER_SAMPLE_16BIT;
   cfg.channel_format       = I2S_CHANNEL_FMT_ONLY_LEFT;
   cfg.communication_format = I2S_COMM_FORMAT_STAND_I2S;
@@ -63,7 +144,7 @@ i2s_config_t makeI2sConfig() {
   return cfg;
 }
 
-bool startI2s() {
+bool startAdc() {
   const i2s_config_t cfg = makeI2sConfig();
   if (i2s_driver_install(I2S_PORT, &cfg, 0, nullptr) != ESP_OK) return false;
   if (adc1_config_channel_atten(CHANNEL, ADC_ATTEN_DB_11) != ESP_OK ||
@@ -76,14 +157,34 @@ bool startI2s() {
   return true;
 }
 
-bool restartI2s() {
+void stopAdc() {
   i2s_adc_disable(I2S_PORT);
   i2s_driver_uninstall(I2S_PORT);
-  return startI2s();
+}
+
+bool readBlock(uint16_t* out, size_t& count) {
+  static uint16_t dma[DMA_LEN];
+  size_t bytes = 0;
+  const esp_err_t r = i2s_read(I2S_PORT, dma, sizeof(dma), &bytes, pdMS_TO_TICKS(READ_TIMEOUT_MS));
+  count = 0;
+  if (r != ESP_OK || bytes == 0) return false;
+
+  // 32 kHz -> 16 kHz: average each pair. Top 4 bits carry the channel number.
+  count = bytes / (2 * sizeof(uint16_t));
+  for (size_t i = 0; i < count; i++) {
+    out[i] = ((dma[2 * i] & 0x0FFF) + (dma[2 * i + 1] & 0x0FFF) + 1) / 2;
+  }
+  return true;
+}
+
+#endif
+
+bool restartAdc() {
+  stopAdc();
+  return startAdc();
 }
 
 void audioTask(void*) {
-  static uint16_t dma[DMA_LEN];
   static uint16_t block[DMA_LEN / 2];
   static float    ac[DMA_LEN / 2];
 
@@ -96,11 +197,10 @@ void audioTask(void*) {
   uint32_t winStart = micros();
 
   for (;;) {
-    size_t bytes = 0;
-    const esp_err_t readResult = i2s_read(I2S_PORT, dma, sizeof(dma), &bytes, READ_TIMEOUT);
-    if (readResult != ESP_OK || bytes == 0) {
+    size_t count = 0;
+    if (!readBlock(block, count)) {
       if (++consecutiveErrors >= RECOVERY_ERRORS) {
-        const bool recovered = restartI2s();
+        const bool recovered = restartAdc();
         consecutiveErrors = 0;
         if (!recovered) vTaskDelay(pdMS_TO_TICKS(250));
         dcX = dcY = 0.0f;
@@ -114,12 +214,7 @@ void audioTask(void*) {
       continue;
     }
     consecutiveErrors = 0;
-
-    // 32 kHz -> 16 kHz: average each pair. Top 4 bits carry the channel number.
-    const size_t count = bytes / (2 * sizeof(uint16_t));
-    for (size_t i = 0; i < count; i++) {
-      block[i] = ((dma[2 * i] & 0x0FFF) + (dma[2 * i + 1] & 0x0FFF) + 1) / 2;
-    }
+    if (count == 0) continue;   // only half a pair arrived
 
     const Settings settings = ConfigStore::snapshot();
 
@@ -194,24 +289,22 @@ void audioTask(void*) {
 }  // namespace
 
 bool AudioInput::begin() {
-  if (!startI2s()) return false;
+  if (!startAdc()) return false;
 
   esp_adc_cal_characterize(ADC_UNIT_1, ADC_ATTEN_DB_11, ADC_WIDTH_BIT_12, 1100, &cal);
   // Raw limits of the range Espressif specifies as accurate at 11 dB.
-  while (rawLo < 4095 && rawToV(rawLo) < 0.150f) rawLo++;
-  while (rawHi > 0 && rawToV(rawHi) > 2.450f) rawHi--;
+  while (rawLo < 4095 && rawToV(rawLo) < ACCURATE_LO_V) rawLo++;
+  while (rawHi > 0 && rawToV(rawHi) > ACCURATE_HI_V) rawHi--;
 
   // Bias point is the circuit's expected DC midpoint; full scale is the
   // available positive ADC swing above that midpoint.
   biasRaw = rawLo;
   while (biasRaw < rawHi && rawToV(biasRaw) < 1.650f) biasRaw++;
-  const float lsbPerVolt = (rawHi - rawLo) / (2.450f - 0.150f);
   fullScaleLsb = (float)(rawHi - biasRaw);
   AudioDsp::begin(ACTUAL_RATE, fullScaleLsb);   // clean swing above bias
 
   if (xTaskCreatePinnedToCore(audioTask, "audio", 4096, nullptr, 3, nullptr, 1) != pdPASS) {
-    i2s_adc_disable(I2S_PORT);
-    i2s_driver_uninstall(I2S_PORT);
+    stopAdc();
     return false;
   }
   return true;

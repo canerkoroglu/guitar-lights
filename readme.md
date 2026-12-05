@@ -4,7 +4,7 @@
 
 This project turns a DIY electric guitar into a real-time, audio-reactive RGB instrument.
 
-The guitar has **16 WS2812B addressable RGB LEDs** installed on/in the body. An **ESP32-WROOM-32** reads the guitar's analog audio signal, analyzes it in real time, and generates visual effects.
+The guitar has **16 WS2812B addressable RGB LEDs** installed on/in the body. A **Seeed XIAO ESP32S3** (or an ESP32-WROOM-32 DevKit) reads the guitar's analog audio signal, analyzes it in real time, and generates visual effects.
 
 The system should eventually react to:
 
@@ -29,23 +29,38 @@ The primary audio source is the **guitar's own electrical output**, not an ambie
 
 ### Controller
 
-**Selected board: ESP32-WROOM-32 development board (ESP32 DevKit).**
+**Selected board: Seeed XIAO ESP32S3** (21 × 17.8 mm).
 
-- ESP32-WROOM-32 (ESP32 DevKit)
-- CP2102 USB-UART development board
-- Prefer the 38-pin development board if purchasing a new board, although 30-pin versions are sufficient for this project.
-- Serial monitor / Serial Plotter baud rate: **115200** (ESP32 default used throughout this project).
+- ESP32-S3: dual-core 240 MHz with hardware floating point, 512 KB SRAM, 8 MB flash, 8 MB PSRAM, Wi-Fi and Bluetooth LE 5 (no Classic Bluetooth).
+- Native USB-C: the USB port is the serial port (`/dev/cu.usbmodem…` on macOS), so the baud rate setting does not matter.
+- Attach the U.FL Wi-Fi antenna that comes with the board; without it the Wi-Fi range is very short. If the board sits in a shielded control cavity, route the antenna outside the shielding.
+- The onboard user LED (orange, GPIO21) shows the system state: it blinks (0.5 s on, 0.5 s off) while booting, stays on when ready, and is off with a short flash every 10 s while a phone or laptop is connected to the `GuitarRGB` access point (the first flash comes right when it joins). If the guitar input fails to start, the LED keeps blinking. The red LED belongs to the battery charger; the firmware does not control it.
+- The ESP32-WROOM-32 DevKit (CP2102 USB-UART, serial at **115200** baud) is still supported as the `esp32dev` build.
+
+Build and upload to the XIAO (the default environment), then open the serial monitor:
+
+```bash
+pio run -e xiao_esp32s3 -t upload
+```
+
+```bash
+pio device monitor -e xiao_esp32s3
+```
+
+For the DevKit use `-e esp32dev`. `upload_port` in `platformio.ini` names the port on this Mac; change it if the board shows up under another name.
 
 ### Board Selection / Compatibility
 
-Two boards are available for this build:
-
 | Board | Role | Suitable as main controller? |
 |-------|------|------------------------------|
-| **ESP32-WROOM-32 (ESP32 DevKit)** | Main audio DSP + LED controller | ✅ Yes — **selected** |
+| **Seeed XIAO ESP32S3** | Main audio DSP + LED controller | ✅ Yes — **selected** (`xiao_esp32s3`) |
+| ESP32-WROOM-32 (ESP32 DevKit) | Main audio DSP + LED controller | ✅ Yes — still supported (`esp32dev`) |
+| ESP32-C3 / ESP32-C6 boards | — | ❌ No |
 | NodeMCU ESP8266 (serial @ 9600 baud) | Optional / not required | ❌ No |
 
-The **ESP32-WROOM-32 is the only compatible controller for this project.** The real-time audio pipeline (8–16 kHz sampling, RMS/envelope follower, autocorrelation/YIN pitch detection, optional FFT) running *simultaneously* with driving 16 WS2812B LEDs needs the ESP32's dual-core 240 MHz CPU, ~520 KB SRAM, and multiple 12-bit ADC channels — including input-only ADC pins such as GPIO34 used in the pin plan below.
+The firmware supports **ESP32 and ESP32-S3** chips. The real-time audio pipeline (16 kHz sampling, RMS/envelope follower, YIN pitch detection) running *simultaneously* with driving 16 WS2812B LEDs and the Wi-Fi portal needs a dual-core 240 MHz CPU with hardware floating point, and a 12-bit ADC1 channel sampled by DMA.
+
+**ESP32-C3 / C6 boards are not suitable**, however small: they are single-core and have no floating-point unit, and the pitch detector works in `float`. ESP32-S2 boards have no Bluetooth.
 
 The **NodeMCU ESP8266 is not suitable as the main controller** for this project, for the following hardware reasons:
 
@@ -53,7 +68,7 @@ The **NodeMCU ESP8266 is not suitable as the main controller** for this project,
 - **CPU / RAM:** It is **single-core (80/160 MHz)** with far less usable RAM, which is marginal for real-time pitch detection and FFT.
 - **LED timing:** Bit-banging the WS2812B data line requires interrupts to be disabled during each frame, which conflicts with the ESP8266's Wi-Fi/timing behaviour and risks LED flicker or Wi-Fi instability.
 
-Because the ESP32-WROOM-32 already provides built-in Wi-Fi and Bluetooth, the ESP8266 is **not needed** for the core system or for the future wireless features. If desired, the ESP8266 could optionally be repurposed later as a **separate UART companion** (e.g. a telemetry or config bridge) talking to the ESP32 over serial at its **9600 baud** rate, but this is explicitly **outside the Phase 0–10 core system** and should not be added unless it solves a demonstrated problem.
+Because both ESP32 boards already provide built-in Wi-Fi and Bluetooth, the ESP8266 is **not needed** for the core system or for the future wireless features. If desired, the ESP8266 could optionally be repurposed later as a **separate UART companion** (e.g. a telemetry or config bridge) talking to the ESP32 over serial at its **9600 baud** rate, but this is explicitly **outside the Phase 0–10 core system** and should not be added unless it solves a demonstrated problem.
 
 ### LEDs
 
@@ -145,7 +160,7 @@ The ESP32 drives the WS2812B data line.
 Recommended:
 
 ```text
-ESP32 GPIO
+XIAO D10 (DevKit: GPIO18)
    |
   330Ω
    |
@@ -833,15 +848,26 @@ The effect layer should consume features.
 
 # Initial Pin Plan
 
-For a typical ESP32-WROOM-32 development board, a possible starting configuration is:
+| Function | XIAO ESP32S3 | ESP32 DevKit |
+|---|---|---|
+| Guitar input (buffer output, through the 1kΩ) | **D0** (GPIO1, ADC1_CH0) | GPIO34 (ADC1_CH6) |
+| WS2812B data (through the 330Ω) | **D10** (GPIO9) | GPIO18 |
+| Mode button (planned, not in the firmware yet) | D1 (GPIO2) | GPIO25 |
+| Buffer supply | 3V3 | 3V3 |
+| Common ground | GND | GND |
 
-```text
-GPIO34  -> Guitar ADC input
-GPIO18  -> WS2812 data
-GPIO25  -> Mode button
-```
+XIAO pin positions, USB-C at the top and the components facing you: the left edge is D0–D6 from the top; the right edge is 5V, GND, 3V3, D10, D9, D8, D7 from the top. The guitar input (D0) and the LED data (D10) are on opposite edges, and the buffer's 3V3/GND and the LED GND are on the same edge as D10.
 
-GPIO34 is input-only and is suitable for ADC input.
+The perfboard and PCB drawings in `hardware/` still label the buffer output terminal `GPIO34`; on the XIAO it goes to D0.
+
+Pin choices on the XIAO:
+
+- The guitar input must be an **ADC1** pin: ADC2 cannot be used while Wi-Fi is on. D0–D5 and D8–D10 are ADC1 pins.
+- D6 (GPIO43) is avoided for the LEDs: the boot ROM prints its log on it, which would show as random colours at every reset. D2 (GPIO3) is a strapping pin.
+- D4/D5 (I2C) stay free for a future IMU.
+- On the XIAO ESP32S3 **Sense**, the microSD slot shares D8–D10.
+
+On the DevKit, GPIO34 is input-only and is suitable for ADC input.
 
 Do not blindly assume every ESP32 development board has identical pin labeling. Verify the exact board before wiring.
 
@@ -927,7 +953,7 @@ Neon     ff00ff 00ffff aaff00 ff0080 00ff80 ffff00 8000ff 00aaff ff5500 ff00aa 0
 
 The preset table lives in firmware (`src/Presets.cpp`, name + partial settings JSON) and is applied through the same settings merge and 2-second deferred save as the web page, so the Phase 8 mode button can cycle presets without a phone. On the page, the **Presets** card sits right below the live preview: tapping a preset applies it, refreshes every control and shows "Preset: name".
 
-The **Audio** panel always uses the physical guitar input on GPIO34. It shows a live level meter with an attack indicator and a pitch readout (note, cents, confidence), and lets you adjust the noise gate, full scale, release time, attack threshold and pitch confidence (see Audio Analysis below). **Calibrate** measures eight consecutive 250 ms noise windows while the strings are muted, sets the noise gate 10 dB above the noisiest measured RMS window, and keeps full scale at least 6 dB above the gate. The updated settings are saved through the normal deferred NVS save.
+The **Audio** panel always uses the physical guitar input (XIAO D0, DevKit GPIO34). It shows a live level meter with an attack indicator and a pitch readout (note, cents, confidence), and lets you adjust the noise gate, full scale, release time, attack threshold and pitch confidence (see Audio Analysis below). **Calibrate** measures eight consecutive 250 ms noise windows while the strings are muted, sets the noise gate 10 dB above the noisiest measured RMS window, and keeps full scale at least 6 dB above the gate. The updated settings are saved through the normal deferred NVS save.
 
 Settings apply to the LEDs immediately and are saved to flash (NVS) after 2 seconds without further changes, so they survive power cycles.
 
@@ -945,9 +971,9 @@ GET  /api/presets  {"presets": ["Classic VU", ...]}
 POST /api/preset?i=N    apply preset N, returns the full settings JSON
 ```
 
-The **Guitar input** panel shows a live oscilloscope of GPIO34, DC level, peak-to-peak, RMS, measured sample rate, samples near the ADC's digital rails, and samples outside the calibrated accuracy range. **ADC rail** means samples are within 8 raw counts of the ADC's minimum or maximum code. **Outside accurate range** means samples are outside the calibrated 150–2450 mV range; it does not by itself mean clipping. The status also reports No signal, Bias off, or ADC not running.
+The **Guitar input** panel shows a live oscilloscope of the guitar input, DC level, peak-to-peak, RMS, measured sample rate, samples near the ADC's digital rails, and samples outside the calibrated accuracy range. **ADC rail** means samples are within 8 raw counts of the ADC's minimum or maximum code. **Outside accurate range** means samples are outside the range Espressif specifies as accurate at 11 dB (ESP32: 150–2450 mV, ESP32-S3: 0–3100 mV); it does not by itself mean clipping. The status also reports No signal, Bias off, or ADC not running.
 
-USB serial commands (115200 baud, one per line), for configuring and monitoring the guitar input without Wi-Fi:
+USB serial commands (one per line; 115200 baud on the DevKit, any rate on the XIAO's native USB), for configuring and monitoring the guitar input without Wi-Fi:
 
 ```text
 {json}   apply settings, same format as POST /api/config (saved immediately)
@@ -958,13 +984,23 @@ leds     print the LED buffer as hex, LED 0 first
 feat     audio features: level, dB, onset, attacks, pitch (note, cents, confidence), DSP CPU %
 adc      guitar input statistics
 scope    latest 512 raw ADC samples
+pull up|down|off  weak internal pull on the input pin, to test the ADC with nothing
+         connected: up reads ~3.15 V on the XIAO, down 0 V (GPIO34 has no pulls)
 ```
 
 Firmware notes:
 
 - FastLED is pinned to 3.7.8. FastLED 3.10.x does not detect the ESP32 RMT driver on Arduino-ESP32 core 2.0.x and falls back to a blocking bit-bang driver that flickers with Wi-Fi active.
-- The `huge_app.csv` partition (3 MB app, no OTA) is used. Revisit when OTA updates are added.
-- Guitar input uses the I2S peripheral in built-in ADC mode with DMA, so sample timing is set by hardware. Measured on this board:
+- Partitions: the XIAO uses the board's `default_8MB.csv` (two 3.2 MB app slots, room for OTA); the DevKit uses `huge_app.csv` (3 MB app, no OTA).
+- On the XIAO ESP32S3, guitar input uses the ADC digital controller with DMA (the S3 has no I2S ADC mode), so sample timing is set by hardware. Measured on the XIAO:
+  - The ADC also runs at 32 kHz and sample pairs are averaged to 16 kHz, as on the DevKit.
+  - The true output rate is ~16.03 kHz (5 MHz / 78 / 2 = 32051 Hz, halved; measured 16022–16030 Hz).
+  - Each DMA result is 4 bytes carrying the ADC unit and channel; results from any other channel are dropped. A pair can straddle two reads, so a pending half-pair is carried over.
+  - The S3 ADC saturates at ~3.15 V (internal pull-up reads raw 4095). Around the 1.65 V bias that gives ~1.45 V of upward swing instead of ~0.8 V on the DevKit. Full scale is that swing, so the same signal reads a few dB lower than on the DevKit: run **Calibrate** again after switching boards.
+  - With no input connected the pin reads 0 V.
+- The XIAO's serial port is its native USB. Its TX timeout is 0 with a 4 KB TX buffer: with a host attached but no terminal open, output is dropped instead of stalling `loop()` for 100 ms per print.
+- Uploading to the XIAO uses esptool's ROM loader (`--no-stub`): on this Mac the stub loader stops answering over native USB ("No serial data received").
+- On the ESP32 DevKit, guitar input uses the I2S peripheral in built-in ADC mode with DMA, so sample timing is set by hardware. Measured on the DevKit:
   - The I2S clock divider is 8 bits and wraps below ~19.6 kHz (16 kHz requested gives ~89 kHz). I2S runs at 32 kHz and sample pairs are averaged to 16 kHz.
   - Samples arrive swapped in pairs; pair averaging cancels this.
   - Data is not inverted.
@@ -979,7 +1015,7 @@ Firmware notes:
 # Audio Analysis (Phases 2-4)
 
 ```text
-AudioInput (guitar circuit -> I2S ADC on GPIO34)  ->  DC removal
+AudioInput (guitar circuit -> ADC DMA on D0 / GPIO34)  ->  DC removal
    -> AudioDsp -> AudioAnalyzer:
         EnvelopeDetector -> dB -> 0..1 level          (Phase 2)
         AttackDetector   -> attack events             (Phase 3)
@@ -1103,7 +1139,7 @@ Guitar tip --[100nF]--+--[100k]-- pin 3 (+IN A)
                       |
                     VBIAS
 
-pin 1 (OUT A) --[1k]--+-- GPIO34
+pin 1 (OUT A) --[1k]--+-- XIAO D0  (DevKit: GPIO34)
                       |
                    [22nF]
                       |
@@ -1126,7 +1162,7 @@ Pin-by-pin wiring. Both op-amps must be wired; do not leave op-amp B floating.
 
 | Pin | Name | Connect to |
 |---|---|---|
-| 1 | OUT A | Pin 2 directly, and through the **1kΩ** resistor to GPIO34 (22nF from GPIO34 to GND). Never wire pin 1 straight to GPIO34 |
+| 1 | OUT A | Pin 2 directly, and through the **1kΩ** resistor to the guitar input pin, XIAO D0 or DevKit GPIO34 (22nF from that pin to GND). Never wire pin 1 straight to the ADC pin |
 | 2 | -IN A | Pin 1 (voltage follower) |
 | 3 | +IN A | Guitar signal after the 100nF coupling capacitor and 100kΩ series resistor; 2.2MΩ from this node to VBIAS |
 | 4 | VSS | GND |
@@ -1201,7 +1237,7 @@ The first command checks every layout (netlist, part collisions, leads under oth
 
 ## Guitar input monitoring
 
-Expand **Guitar input (GPIO34)** to view the live waveform, bias voltage, RMS level, sample rate and ADC range indicators. With the analog buffer connected and no strings playing, the DC level should sit near 1.65 V. Play a string to confirm the waveform and audio meter respond. The **Calibrate** control in the Audio panel sets the noise gate from eight quiet input windows.
+Expand **Guitar input (D0 / GPIO1)** (on the DevKit: **Guitar input (GPIO34)**) to view the live waveform, bias voltage, RMS level, sample rate and ADC range indicators. With the analog buffer connected and no strings playing, the DC level should sit near 1.65 V. Play a string to confirm the waveform and audio meter respond. The **Calibrate** control in the Audio panel sets the noise gate from eight quiet input windows.
 
 Readings are also available over USB serial with the `adc` and `scope` commands.
 

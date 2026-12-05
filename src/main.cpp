@@ -1,5 +1,5 @@
 /*
- * Guitar Reactive RGB LED System — ESP32-WROOM-32
+ * Guitar Reactive RGB LED System — Seeed XIAO ESP32S3 (or ESP32-WROOM-32 DevKit)
  * ------------------------------------------------------------------
  * Current stage: Phase 1 analog guitar input (+ Phase 0 LEDs, Wi-Fi portal).
  *
@@ -10,20 +10,26 @@
  * Connect a phone/laptop to the "GuitarRGB" Wi-Fi network, then open
  * http://192.168.4.1/  (or http://guitar.local/ on macOS/iOS).
  *
- * Audio path: guitar input -> GPIO34 I2S ADC -> DC removal -> AudioDsp
+ * Audio path: guitar input -> ADC1 DMA (XIAO D0 / DevKit GPIO34) -> DC removal -> AudioDsp
  * -> AudioFeatures -> EffectEngine.
  *
- * USB serial commands (115200 baud, one per line):
+ * USB serial commands (one per line; 115200 baud on the DevKit, any on the XIAO):
  *   {json}  apply settings, same format as POST /api/config
  *   cfg     print current settings
  *   presets list the presets;  preset N  apply one
  *   leds    print the LED buffer as hex, LED 0 first
  *   feat    print audio features (level, dB, attacks, pitch)
- *   adc     print guitar input statistics (GPIO34)
+ *   adc     print guitar input statistics
  *   scope   print the latest 512 raw ADC samples (blocks loop ~0.2 s)
+ *   pull up|down|off  weak pull on the guitar input pin, to test the ADC
+ *                     with nothing connected (XIAO; GPIO34 has no pulls)
+ *
+ * Onboard LED (XIAO): blinks while booting, steady when ready, a short
+ * flash every 10 s while a phone/laptop is on the Wi-Fi AP (StatusLed.h).
  *
  * Wiring (readme.md pin plan):
- *   ESP32 GPIO18 --[330ohm]--> WS2812B DIN   (resistor near first LED)
+ *   XIAO D10 (GPIO9) / DevKit GPIO18 --[330ohm]--> WS2812B DIN  (resistor near first LED)
+ *   XIAO D0 (GPIO1)  / DevKit GPIO34 <-- analog buffer output
  *   External 5V -------------> WS2812B 5V     (1000uF across 5V/GND)
  *   GND (common with ESP32) -> WS2812B GND
  */
@@ -40,9 +46,16 @@
 #include "WebPortal.h"
 #include "Presets.h"
 #include "TunerMode.h"
+#include "StatusLed.h"
 
 // ---- Hardware ----
+#if CONFIG_IDF_TARGET_ESP32S3
+static constexpr uint8_t  LED_DATA_PIN = 9;    // XIAO D10 = GPIO9 -> WS2812B DIN
+#define LED_PIN_LABEL "D10 / GPIO9"
+#else
 static constexpr uint8_t  LED_DATA_PIN = 18;   // GPIO18 -> WS2812B DIN
+#define LED_PIN_LABEL "GPIO18"
+#endif
 static constexpr uint16_t NUM_LEDS     = 16;
 #define LED_TYPE     WS2812B
 #define COLOR_ORDER  GRB
@@ -112,15 +125,34 @@ static void handleSerial() {
       const size_t n = AudioInput::scope(s, AudioInput::SCOPE_LEN);
       for (size_t i = 0; i < n; i++) Serial.printf("%u ", s[i]);
       Serial.println();
+    } else if (line.startsWith("pull ")) {
+      // Diagnostic with nothing wired to the input: the chip's weak pull-up
+      // should read ~3.3 V and pull-down ~0 V. GPIO34 on the DevKit has no pulls.
+      const gpio_num_t pin = (gpio_num_t)AudioInput::ADC_GPIO;
+      const String mode = line.substring(5);
+      esp_err_t r = gpio_pullup_dis(pin);
+      if (r == ESP_OK) r = gpio_pulldown_dis(pin);
+      if (r == ESP_OK && mode == "up")   r = gpio_pullup_en(pin);
+      if (r == ESP_OK && mode == "down") r = gpio_pulldown_en(pin);
+      if (r == ESP_OK) Serial.printf("pull %s\n", mode == "up" || mode == "down" ? mode.c_str() : "off");
+      else             Serial.println(F("error this pin has no internal pull resistors"));
     } else if (line.length()) {
-      Serial.println(F("commands: {json} | cfg | presets | preset N | leds | feat | adc | scope"));
+      Serial.println(F("commands: {json} | cfg | presets | preset N | leds | feat | adc | scope | pull up|down|off"));
     }
     line = "";
   }
 }
 
 void setup() {
+  StatusLed::begin();             // XIAO onboard LED blinks until setup() is done
   Serial.setRxBufferSize(1024);   // full settings JSON fits in one line
+#if ARDUINO_USB_CDC_ON_BOOT
+  // Native USB serial (XIAO): with a host attached but no terminal open the
+  // TX queue fills and each print would stall loop() for 100 ms. Drop output
+  // instead, and queue enough for the longest reply (scope, cfg).
+  Serial.setTxBufferSize(4096);
+  Serial.setTxTimeoutMs(0);
+#endif
   Serial.begin(115200);
   delay(300);
   Serial.println();
@@ -143,16 +175,21 @@ void setup() {
 
   webPortalBegin(leds, NUM_LEDS);
 
-  if (AudioInput::begin()) {
-    Serial.printf("Guitar input: I2S ADC on GPIO%d @ %u Hz\n",
-                  AudioInput::ADC_GPIO, (unsigned)AudioInput::SAMPLE_RATE);
+  const bool audioOk = AudioInput::begin();
+  if (audioOk) {
+    Serial.printf("Guitar input: ADC DMA on " AUDIO_INPUT_PIN_LABEL " @ %u Hz\n",
+                  (unsigned)AudioInput::SAMPLE_RATE);
   } else {
-    Serial.println(F("Guitar input: FAILED to start I2S ADC"));
+    Serial.println(F("Guitar input: FAILED to start the ADC on " AUDIO_INPUT_PIN_LABEL));
   }
+  Serial.println(F("LED data: " LED_PIN_LABEL));
 
   Serial.printf("Wi-Fi AP \"%s\"  password \"%s\"\n", AP_SSID, AP_PASS);
   Serial.printf("Open http://%s/  or  http://%s.local/\n",
                 WiFi.softAPIP().toString().c_str(), MDNS_NAME);
+
+  // Steady LED = ready; a failed guitar input keeps the boot blink.
+  if (audioOk) StatusLed::setReady();
 }
 
 void loop() {
