@@ -8,11 +8,15 @@
  */
 #pragma once
 #include <esp_system.h>
+#include <esp_rom_sys.h>
+#if CONFIG_IDF_TARGET_ESP32S3
+#include <soc/reset_reasons.h>
+#endif
 
 namespace ResetReason {
 
-inline const char* key(esp_reset_reason_t r = esp_reset_reason()) {
-  switch (r) {
+inline const char* key() {
+  switch (esp_reset_reason()) {
     case ESP_RST_POWERON:   return "poweron";
     case ESP_RST_EXT:       return "ext";
     case ESP_RST_SW:        return "sw";
@@ -23,11 +27,19 @@ inline const char* key(esp_reset_reason_t r = esp_reset_reason()) {
     case ESP_RST_DEEPSLEEP: return "deepsleep";
     case ESP_RST_BROWNOUT:  return "brownout";
     case ESP_RST_SDIO:      return "sdio";
-    default:                return "unknown";
+    default:                break;
   }
+#if CONFIG_IDF_TARGET_ESP32S3
+  // IDF 4.4 reports a reset from the native USB port (esptool after an
+  // upload) as unknown; the ROM's own reset reason names it.
+  const soc_reset_reason_t raw = esp_rom_get_reset_reason(0);
+  if (raw == RESET_REASON_CORE_USB_UART || raw == RESET_REASON_CORE_USB_JTAG) return "usb";
+#endif
+  return "unknown";
 }
 
-inline bool abnormal(esp_reset_reason_t r = esp_reset_reason()) {
+inline bool abnormal() {
+  const esp_reset_reason_t r = esp_reset_reason();
   return r == ESP_RST_PANIC || r == ESP_RST_INT_WDT || r == ESP_RST_TASK_WDT ||
          r == ESP_RST_WDT || r == ESP_RST_BROWNOUT;
 }
