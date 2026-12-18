@@ -23,6 +23,12 @@
  *   scope   print the latest 512 raw ADC samples (blocks loop ~0.2 s)
  *   pull up|down|off  weak pull on the guitar input pin, to test the ADC
  *                     with nothing connected (XIAO; GPIO34 has no pulls)
+ *   wdtest  stall loop() to test the watchdog: the chip restarts after
+ *           WDT_TIMEOUT_S and the next boot reports reset reason task_wdt
+ *
+ * Watchdog: if loop() or the audio task stops running for WDT_TIMEOUT_S the
+ * chip restarts. The reason of the last restart is printed at boot, in the
+ * heartbeat (rst=...) and on the web page (System card); see ResetReason.h.
  *
  * Onboard LED (XIAO): blinks while booting, steady when ready, a short
  * flash every 10 s while a phone/laptop is on the Wi-Fi AP (StatusLed.h).
@@ -38,6 +44,7 @@
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <FastLED.h>
+#include <esp_task_wdt.h>
 #include "Config.h"
 #include "AudioFeatures.h"
 #include "AudioDsp.h"
@@ -47,6 +54,7 @@
 #include "Presets.h"
 #include "TunerMode.h"
 #include "StatusLed.h"
+#include "ResetReason.h"
 
 // ---- Hardware ----
 #if CONFIG_IDF_TARGET_ESP32S3
@@ -66,6 +74,10 @@ static const char* MDNS_NAME = "guitar";       // http://guitar.local/
 
 static constexpr uint32_t FRAME_MS     = 16;   // ~60 FPS
 static constexpr uint32_t HEARTBEAT_MS = 5000;
+
+// Task watchdog period. Longer than the worst case loop() can legitimately
+// block: the web server waits up to 5 s for a slow client.
+static constexpr uint32_t WDT_TIMEOUT_S = 8;
 
 // Sized for the longest strip; Settings::ledCount says how many are fitted.
 // FastLED always sends the whole buffer and LEDs past ledCount stay black.
@@ -138,14 +150,21 @@ static void handleSerial() {
       if (r == ESP_OK && mode == "down") r = gpio_pulldown_en(pin);
       if (r == ESP_OK) Serial.printf("pull %s\n", mode == "up" || mode == "down" ? mode.c_str() : "off");
       else             Serial.println(F("error this pin has no internal pull resistors"));
+    } else if (line == "wdtest") {
+      Serial.printf("stalling loop(); the watchdog restarts the chip in %u s\n", (unsigned)WDT_TIMEOUT_S);
+      Serial.flush();
+      for (;;) delay(1000);   // delay() yields, so only the watchdog notices
     } else if (line.length()) {
-      Serial.println(F("commands: {json} | cfg | presets | preset N | leds | feat | adc | scope | pull up|down|off"));
+      Serial.println(F("commands: {json} | cfg | presets | preset N | leds | feat | adc | scope | pull up|down|off | wdtest"));
     }
     line = "";
   }
 }
 
 void setup() {
+  // Watchdog period for every task that subscribes (audio task, loop()).
+  // The IDF starts it at 5 s with a panic + restart on timeout.
+  esp_task_wdt_init(WDT_TIMEOUT_S, true);
   StatusLed::begin();             // XIAO onboard LED blinks until setup() is done
   Serial.setRxBufferSize(1024);   // full settings JSON fits in one line
 #if ARDUINO_USB_CDC_ON_BOOT
@@ -162,6 +181,8 @@ void setup() {
   Serial.printf("Chip %s rev %d, %d cores @ %u MHz, heap %u\n",
                 ESP.getChipModel(), ESP.getChipRevision(), ESP.getChipCores(),
                 ESP.getCpuFreqMHz(), ESP.getFreeHeap());
+  Serial.printf("Last reset: %s%s\n", ResetReason::key(),
+                ResetReason::abnormal() ? "  <-- crash, watchdog or supply dip" : "");
 
   FastLED.addLeds<LED_TYPE, LED_DATA_PIN, COLOR_ORDER>(leds, MAX_LED_COUNT)
          .setCorrection(TypicalLEDStrip);
@@ -193,6 +214,10 @@ void setup() {
 
   // Steady LED = ready; a failed guitar input keeps the boot blink.
   if (audioOk) StatusLed::setReady();
+
+  // From here on a stuck loop() restarts the chip (the core feeds the
+  // watchdog before each loop() call).
+  enableLoopWDT();
 }
 
 void loop() {
@@ -244,8 +269,8 @@ void loop() {
   if (now - lastBeat >= HEARTBEAT_MS) {
     lastBeat = now;
     const AudioInput::Stats a = AudioInput::stats();
-    Serial.printf("[hb] up=%lus clients=%d heap=%u | adc running=%d %.0fHz dc=%.2fV p2p=%.3fV rail=%u oor=%u | dsp %.1f%%\n",
-                  now / 1000UL, WiFi.softAPgetStationNum(), ESP.getFreeHeap(),
+    Serial.printf("[hb] up=%lus rst=%s clients=%d heap=%u | adc running=%d %.0fHz dc=%.2fV p2p=%.3fV rail=%u oor=%u | dsp %.1f%%\n",
+                  now / 1000UL, ResetReason::key(), WiFi.softAPgetStationNum(), ESP.getFreeHeap(),
                   a.running, a.sampleRate, a.dcV, a.p2pV,
                   (unsigned)a.clipped, (unsigned)a.outOfRange, AudioDsp::snapshot().cpu);
   }

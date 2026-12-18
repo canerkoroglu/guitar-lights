@@ -967,6 +967,7 @@ POST /api/config   partial or full update, applied live
 POST /api/reset    restore defaults
 GET  /api/leds     {"leds": [...], "level", "db", "rise", "attacks", "note", "cents", "conf"}: LED colors (LED 0 first), audio level and pitch
 GET  /api/adc      guitar input stats + latest 512 samples
+GET  /api/system   {"reset", "abnormal", "up", "heap", "minHeap"}: last restart reason, uptime (s), free heap now and lowest (bytes)
 POST /api/calibrate   start noise-floor calibration (requires a live ADC)
 GET  /api/calibrate   calibration progress/result
 GET  /api/presets  {"presets": ["Classic VU", ...]}
@@ -974,6 +975,8 @@ POST /api/preset?i=N    apply preset N, returns the full settings JSON
 ```
 
 The **Guitar input** panel shows a live oscilloscope of the guitar input, DC level, peak-to-peak, RMS, measured sample rate, samples near the ADC's digital rails, and samples outside the calibrated accuracy range. **ADC rail** means samples are within 8 raw counts of the ADC's minimum or maximum code. **Outside accurate range** means samples are outside the range Espressif specifies as accurate at 11 dB (ESP32: 150–2450 mV, ESP32-S3: 0–3100 mV); it does not by itself mean clipping. The status also reports No signal, Bias off, or ADC not running.
+
+The **System** panel shows why the board last restarted, the uptime, and free memory (now and the lowest since boot). A red restart reason means the last restart was not normal: **crash** (panic), **watchdog** (`loop()` or the audio task stopped running for 8 s) or **supply dip (brownout)**, which is often the LED power supply sagging at high brightness. After such a restart the panel opens by itself. The same reason is printed at boot (`Last reset: ...`) and in the 5 s serial heartbeat (`rst=...`).
 
 USB serial commands (one per line; 115200 baud on the DevKit, any rate on the XIAO's native USB), for configuring and monitoring the guitar input without Wi-Fi:
 
@@ -988,10 +991,14 @@ adc      guitar input statistics
 scope    latest 512 raw ADC samples
 pull up|down|off  weak internal pull on the input pin, to test the ADC with nothing
          connected: up reads ~3.15 V on the XIAO, down 0 V (GPIO34 has no pulls)
+wdtest   stall loop() to test the watchdog: the board restarts after 8 s and the
+         next boot reports reset reason task_wdt
 ```
 
 Firmware notes:
 
+- The PlatformIO platform is pinned to `espressif32@6.5.0` (Arduino-ESP32 2.0.14, IDF 4.4). Later platforms move to Arduino-ESP32 3.x / IDF 5, where the legacy ADC, I2S-ADC and `esp_adc_cal` drivers that `AudioInput.cpp` uses are deprecated and clash with the new drivers. Update the platform only together with a port of `AudioInput.cpp`. ArduinoJson is pinned to 7.4.3.
+- Task watchdog: `loop()` and the audio task are watched with an 8 s period (longer than the web server's worst-case 5 s wait for a slow client). If either stops running, the board restarts and reports reset reason `task_wdt`. The core feeds the watchdog before each `loop()` call; the audio task feeds it once per DMA read (at most 500 ms plus an ADC restart).
 - FastLED is pinned to 3.7.8. FastLED 3.10.x does not detect the ESP32 RMT driver on Arduino-ESP32 core 2.0.x and falls back to a blocking bit-bang driver that flickers with Wi-Fi active.
 - Partitions: the XIAO uses the board's `default_8MB.csv` (two 3.2 MB app slots, room for OTA); the DevKit uses `huge_app.csv` (3 MB app, no OTA).
 - On the XIAO ESP32S3, guitar input uses the ADC digital controller with DMA (the S3 has no I2S ADC mode), so sample timing is set by hardware. Measured on the XIAO:
@@ -1106,6 +1113,8 @@ pio test -e native
 - vibrato: no note flicker; slide: notes in order
 - two strings ringing: no invented notes
 - pitch drops after muting
+
+GitHub Actions (`.github/workflows/build.yml`) runs these tests and builds the firmware for both boards on every push to `main`.
 
 ## Phase 2-4 test procedure (with the guitar)
 

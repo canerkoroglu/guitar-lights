@@ -4,6 +4,7 @@
 #endif
 #include <driver/adc.h>
 #include <esp_adc_cal.h>
+#include <esp_task_wdt.h>
 #include <math.h>
 #include "Config.h"
 #include "AudioDsp.h"
@@ -196,7 +197,12 @@ void audioTask(void*) {
   double   sum = 0.0, sumSq = 0.0;
   uint32_t winStart = micros();
 
+  // Watched by the task watchdog (period set in main.cpp). One pass of this
+  // loop takes at most READ_TIMEOUT_MS plus an ADC restart, well under it.
+  esp_task_wdt_add(nullptr);
+
   for (;;) {
+    esp_task_wdt_reset();
     size_t count = 0;
     if (!readBlock(block, count)) {
       if (++consecutiveErrors >= RECOVERY_ERRORS) {

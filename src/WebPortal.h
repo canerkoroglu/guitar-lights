@@ -11,6 +11,8 @@
  *   GET  /api/leds    -> {"leds":["#rrggbb",...], "level", "db", "rise", "attacks",
  *                         "note" (-1 if none), "cents", "conf"}
  *   GET  /api/adc     -> guitar input stats + latest 512 raw samples
+ *   GET  /api/system  -> {"reset" (ResetReason.h key), "abnormal", "up" (s),
+ *                         "heap", "minHeap" (bytes)}
  */
 #pragma once
 #include <FastLED.h>

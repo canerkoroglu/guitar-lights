@@ -6,6 +6,7 @@
 #include "AudioInput.h"
 #include "Presets.h"
 #include "TunerMode.h"
+#include "ResetReason.h"
 
 static WebServer   server(80);
 static const CRGB* ledBuf   = nullptr;
@@ -84,7 +85,7 @@ canvas{display:block;width:100%;height:140px;background:#0b0c10;border-radius:8p
 @media (max-width:420px){.notes{grid-template-columns:repeat(4,1fr)}}
 </style></head><body>
 <div class="top"><h1>Guitar RGB</h1><label class="lang"><span data-i18n="language">Language</span><select id="language" aria-label="Language"><option value="en">English</option><option value="tr">Türkçe</option></select></label></div>
-<p class="sub">16 &times; WS2812B &middot; <span id="stat" data-i18n="connecting">connecting&hellip;</span></p>
+<p class="sub"><span id="ledN">16</span> &times; WS2812B &middot; <span id="stat" data-i18n="connecting">connecting&hellip;</span></p>
 
 <div class="card">
   <h2 data-i18n="live">Live</h2>
@@ -113,6 +114,14 @@ canvas{display:block;width:100%;height:140px;background:#0b0c10;border-radius:8p
   <p class="hint" id="adcStat" data-i18n="waitingSamples">Waiting for samples&hellip;</p>
   <div class="row"><span data-i18n="status">Status</span><b class="chip" id="adcState">&ndash;</b></div>
   <div class="row"><span data-i18n="zoomSignal">Zoom to signal</span><label class="sw"><input type="checkbox" id="zoom" data-local checked><i></i></label></div>
+</details>
+
+<details class="card" id="sysCard">
+  <summary><h2 data-i18n="system">System</h2></summary>
+  <div class="row"><span data-i18n="lastReset">Last restart</span><b class="chip" id="sysReset">&ndash;</b></div>
+  <div class="row"><span data-i18n="uptime">Uptime</span><b id="sysUp">&ndash;</b></div>
+  <div class="row"><span data-i18n="freeMemory">Free memory</span><b id="sysHeap">&ndash;</b></div>
+  <p class="hint" data-i18n="resetHint">Red: the last restart was not normal.</p>
 </details>
 
 <div class="card">
@@ -193,8 +202,8 @@ canvas{display:block;width:100%;height:140px;background:#0b0c10;border-radius:8p
 
 <script>
 const I18N={
- en:{language:"Language",tuner:"Tuner",tunerOnLeds:"Tuner on the LEDs",playSingleNote:"Play a single note",inTune:"In tune",sharp:"sharp",flat:"flat",tunerHint:"In tune: the two center LEDs turn green.",connecting:"connecting…",live:"Live",presets:"Presets",guitarInput:"Guitar input ()rawhtml" AUDIO_INPUT_PIN_LABEL R"rawhtml()",waitingSamples:"Waiting for samples…",status:"Status",zoomSignal:"Zoom to signal",output:"Output",power:"Power",brightness:"Brightness",ledCount:"LED count",effect:"Effect",ambient:"Ambient",wholeAudio:"Whole strip (audio)",movingAudio:"Moving along strip (audio)",staticColorMode:"Static color",rainbow:"Rainbow",breathing:"Breathing",twinkle:"Twinkle",scanner:"Scanner",ocean:"Ocean",lava:"Lava",vuMeter:"VU meter",pitchColor:"Pitch color",centerVu:"Center VU",peakFlash:"Peak flash",sustain:"Sustain",fire:"Fire",pitchPosition:"Pitch position",pitchDirection:"Pitch direction",noteFlow:"Note flow",ripple:"Ripple",sparkle:"Sparkle",comet:"Comet",stepChase:"Step chase",speed:"Speed",trail:"Trail",staticColor:"Static color",noteColor:"Note → color",noteColorHint:"One color per note name, any octave. Used by every audio effect.",pitchPositionTitle:"Pitch → position",pitchRangeHint:"Which notes land at each end of the strip. Used by Pitch position and Ripple.",lowestNote:"Lowest note",highestNote:"Highest note",reverseDirection:"Reverse direction",audio:"Audio",level:"Level",pitch:"Pitch",noiseGate:"Noise gate",calibrateNoise:"Noise floor calibration",calibrate:"Calibrate",calibrationHint:"Mute the strings and calibrate in a quiet room.",calibrating:"Measuring noise",calibrationDone:"Calibration complete",calibrationFailed:"Calibration failed; check the input and try again.",fullScale:"Full scale",release:"Release",attackThreshold:"Attack threshold",pitchConfidence:"Pitch confidence",audioHint:"Noise gate: anything quieter counts as silence. Full scale: this loud lights every LED. Release: how fast the level falls. Attack threshold: how sharp a jump counts as a pick; lower is more sensitive. Pitch confidence: how clean a note must be before its pitch is used; lower accepts messier notes.",resetDefaults:"Reset defaults",applyNow:"Apply now",connected:"connected",applied:"applied",connectionFailed:"connection failed",offline:"offline",defaultsRestored:"defaults restored",waiting:"Waiting for samples…",dc:"DC",pp:"p-p",rms:"RMS",rate:"sample rate",crossings:"crossings/s",adcNotRunning:"ADC not running",clipping:"ADC rail",adcRail:"near ADC rail",outOfRange:"Outside accurate range",biasOff:"Input bias not detected (~1.65 V expected)",noSignal:"No signal",noiseGateConfirm:"Reset all LED settings to defaults?",preset:"Preset",attack:"attack",onset:"onset",attacks:"attacks",leds:"LEDs"},
- tr:{language:"Dil",tuner:"Akort aleti",tunerOnLeds:"LED’lerde akort göstergesi",playSingleNote:"Tek bir tel çalın",inTune:"Akortta",sharp:"tiz",flat:"pes",tunerHint:"Akort yakalandığında ortadaki iki LED yeşil yanar.",connecting:"bağlanıyor…",live:"Canlı",presets:"Hazır ayarlar",guitarInput:"Gitar girişi ()rawhtml" AUDIO_INPUT_PIN_LABEL R"rawhtml()",waitingSamples:"Örnekler bekleniyor…",status:"Durum",zoomSignal:"Sinyale yakınlaştır",output:"Çıkış",power:"Güç",brightness:"Parlaklık",ledCount:"LED sayısı",effect:"Efekt",ambient:"Ortam",wholeAudio:"Tüm şerit (ses)",movingAudio:"Şerit boyunca hareket (ses)",staticColorMode:"Sabit renk",rainbow:"Gökkuşağı",breathing:"Nefes alma",twinkle:"Yıldız parıltısı",scanner:"Tarayıcı",ocean:"Okyanus",lava:"Lav",vuMeter:"VU seviyesi",pitchColor:"Nota rengi",centerVu:"Ortadan VU",peakFlash:"Tepe flaşı",sustain:"Sürdürme",fire:"Ateş",pitchPosition:"Nota konumu",pitchDirection:"Nota yönü",noteFlow:"Nota akışı",ripple:"Dalga",sparkle:"Kıvılcım",comet:"Kuyruklu yıldız",stepChase:"Adımlı takip",speed:"Hız",trail:"İz",staticColor:"Sabit renk",noteColor:"Nota → renk",noteColorHint:"Her nota adı için bir renk; oktavdan bağımsızdır. Tüm ses efektlerinde kullanılır.",pitchPositionTitle:"Nota → konum",pitchRangeHint:"Şeridin başında ve sonunda hangi notaların olacağını seçin. Nota konumu ve Dalga efektlerinde kullanılır.",lowestNote:"En düşük nota",highestNote:"En yüksek nota",reverseDirection:"Yönü ters çevir",audio:"Ses",level:"Seviye",pitch:"Nota",noiseGate:"Gürültü eşiği",calibrateNoise:"Gürültü tabanını kalibre et",calibrate:"Kalibre et",calibrationHint:"Tellere dokunmayın ve sessiz bir ortamda kalibrasyon yapın.",calibrating:"Gürültü ölçülüyor",calibrationDone:"Kalibrasyon tamamlandı",calibrationFailed:"Kalibrasyon başarısız; girişi kontrol edip tekrar deneyin.",fullScale:"Tam seviye",release:"Sönümleme",attackThreshold:"Vuruş eşiği",pitchConfidence:"Nota güveni",audioHint:"Gürültü eşiğinin altı sessizlik sayılır. Tam seviye, tüm LED'leri yakacak ses düzeyidir. Sönümleme, seviye düşünce LED'lerin ne kadar hızlı söneceğini belirler. Vuruş eşiği düşerse algılama hassaslaşır. Nota güveni düşerse daha bozuk sinyallerin notası da kabul edilir.",resetDefaults:"Varsayılanları sıfırla",applyNow:"Uygula",connected:"bağlandı",applied:"uygulandı",connectionFailed:"bağlantı kurulamadı",offline:"çevrimdışı",defaultsRestored:"varsayılanlar yüklendi",waiting:"Örnekler bekleniyor…",dc:"DC",pp:"tepeden tepeye",rms:"RMS",rate:"örnekleme",crossings:"geçiş/s",adcNotRunning:"ADC çalışmıyor",clipping:"ADC sınırında",adcRail:"ADC sınırına yakın",outOfRange:"Hassas ölçüm aralığı dışında",biasOff:"Bias görünmüyor (beklenen ~1,65 V)",noSignal:"Sinyal yok",noiseGateConfirm:"Tüm LED ayarları varsayılanlara sıfırlansın mı?",preset:"Hazır ayar",attack:"vuruş",onset:"atak",attacks:"vuruş",leds:"LED'ler"}
+ en:{system:"System",lastReset:"Last restart",uptime:"Uptime",freeMemory:"Free memory",lowest:"lowest",resetHint:"Red means the last restart was not normal: a crash, the watchdog (the firmware stopped responding) or a supply dip (brownout), often the LED power supply at high brightness.",rst_poweron:"power on",rst_sw:"software / upload",rst_ext:"external reset",rst_panic:"crash",rst_int_wdt:"watchdog (interrupt)",rst_task_wdt:"watchdog (stuck task)",rst_wdt:"watchdog",rst_brownout:"supply dip (brownout)",rst_deepsleep:"wake from sleep",rst_sdio:"SDIO",rst_unknown:"unknown",language:"Language",tuner:"Tuner",tunerOnLeds:"Tuner on the LEDs",playSingleNote:"Play a single note",inTune:"In tune",sharp:"sharp",flat:"flat",tunerHint:"In tune: the two center LEDs turn green.",connecting:"connecting…",live:"Live",presets:"Presets",guitarInput:"Guitar input ()rawhtml" AUDIO_INPUT_PIN_LABEL R"rawhtml()",waitingSamples:"Waiting for samples…",status:"Status",zoomSignal:"Zoom to signal",output:"Output",power:"Power",brightness:"Brightness",ledCount:"LED count",effect:"Effect",ambient:"Ambient",wholeAudio:"Whole strip (audio)",movingAudio:"Moving along strip (audio)",staticColorMode:"Static color",rainbow:"Rainbow",breathing:"Breathing",twinkle:"Twinkle",scanner:"Scanner",ocean:"Ocean",lava:"Lava",vuMeter:"VU meter",pitchColor:"Pitch color",centerVu:"Center VU",peakFlash:"Peak flash",sustain:"Sustain",fire:"Fire",pitchPosition:"Pitch position",pitchDirection:"Pitch direction",noteFlow:"Note flow",ripple:"Ripple",sparkle:"Sparkle",comet:"Comet",stepChase:"Step chase",speed:"Speed",trail:"Trail",staticColor:"Static color",noteColor:"Note → color",noteColorHint:"One color per note name, any octave. Used by every audio effect.",pitchPositionTitle:"Pitch → position",pitchRangeHint:"Which notes land at each end of the strip. Used by Pitch position and Ripple.",lowestNote:"Lowest note",highestNote:"Highest note",reverseDirection:"Reverse direction",audio:"Audio",level:"Level",pitch:"Pitch",noiseGate:"Noise gate",calibrateNoise:"Noise floor calibration",calibrate:"Calibrate",calibrationHint:"Mute the strings and calibrate in a quiet room.",calibrating:"Measuring noise",calibrationDone:"Calibration complete",calibrationFailed:"Calibration failed; check the input and try again.",fullScale:"Full scale",release:"Release",attackThreshold:"Attack threshold",pitchConfidence:"Pitch confidence",audioHint:"Noise gate: anything quieter counts as silence. Full scale: this loud lights every LED. Release: how fast the level falls. Attack threshold: how sharp a jump counts as a pick; lower is more sensitive. Pitch confidence: how clean a note must be before its pitch is used; lower accepts messier notes.",resetDefaults:"Reset defaults",applyNow:"Apply now",connected:"connected",applied:"applied",connectionFailed:"connection failed",offline:"offline",defaultsRestored:"defaults restored",waiting:"Waiting for samples…",dc:"DC",pp:"p-p",rms:"RMS",rate:"sample rate",crossings:"crossings/s",adcNotRunning:"ADC not running",clipping:"ADC rail",adcRail:"near ADC rail",outOfRange:"Outside accurate range",biasOff:"Input bias not detected (~1.65 V expected)",noSignal:"No signal",noiseGateConfirm:"Reset all LED settings to defaults?",preset:"Preset",attack:"attack",onset:"onset",attacks:"attacks",leds:"LEDs"},
+ tr:{system:"Sistem",lastReset:"Son yeniden başlama",uptime:"Çalışma süresi",freeMemory:"Boş bellek",lowest:"en az",resetHint:"Kırmızı, son yeniden başlamanın normal olmadığını gösterir: çökme, watchdog (yazılım yanıt vermeyi kesti) ya da besleme düşmesi (brownout); bu çoğu zaman yüksek parlaklıkta LED güç kaynağından olur.",rst_poweron:"güç verildi",rst_sw:"yazılım / yükleme",rst_ext:"harici reset",rst_panic:"çökme",rst_int_wdt:"watchdog (kesme)",rst_task_wdt:"watchdog (takılan görev)",rst_wdt:"watchdog",rst_brownout:"besleme düşmesi (brownout)",rst_deepsleep:"uykudan uyanma",rst_sdio:"SDIO",rst_unknown:"bilinmiyor",language:"Dil",tuner:"Akort aleti",tunerOnLeds:"LED’lerde akort göstergesi",playSingleNote:"Tek bir tel çalın",inTune:"Akortta",sharp:"tiz",flat:"pes",tunerHint:"Akort yakalandığında ortadaki iki LED yeşil yanar.",connecting:"bağlanıyor…",live:"Canlı",presets:"Hazır ayarlar",guitarInput:"Gitar girişi ()rawhtml" AUDIO_INPUT_PIN_LABEL R"rawhtml()",waitingSamples:"Örnekler bekleniyor…",status:"Durum",zoomSignal:"Sinyale yakınlaştır",output:"Çıkış",power:"Güç",brightness:"Parlaklık",ledCount:"LED sayısı",effect:"Efekt",ambient:"Ortam",wholeAudio:"Tüm şerit (ses)",movingAudio:"Şerit boyunca hareket (ses)",staticColorMode:"Sabit renk",rainbow:"Gökkuşağı",breathing:"Nefes alma",twinkle:"Yıldız parıltısı",scanner:"Tarayıcı",ocean:"Okyanus",lava:"Lav",vuMeter:"VU seviyesi",pitchColor:"Nota rengi",centerVu:"Ortadan VU",peakFlash:"Tepe flaşı",sustain:"Sürdürme",fire:"Ateş",pitchPosition:"Nota konumu",pitchDirection:"Nota yönü",noteFlow:"Nota akışı",ripple:"Dalga",sparkle:"Kıvılcım",comet:"Kuyruklu yıldız",stepChase:"Adımlı takip",speed:"Hız",trail:"İz",staticColor:"Sabit renk",noteColor:"Nota → renk",noteColorHint:"Her nota adı için bir renk; oktavdan bağımsızdır. Tüm ses efektlerinde kullanılır.",pitchPositionTitle:"Nota → konum",pitchRangeHint:"Şeridin başında ve sonunda hangi notaların olacağını seçin. Nota konumu ve Dalga efektlerinde kullanılır.",lowestNote:"En düşük nota",highestNote:"En yüksek nota",reverseDirection:"Yönü ters çevir",audio:"Ses",level:"Seviye",pitch:"Nota",noiseGate:"Gürültü eşiği",calibrateNoise:"Gürültü tabanını kalibre et",calibrate:"Kalibre et",calibrationHint:"Tellere dokunmayın ve sessiz bir ortamda kalibrasyon yapın.",calibrating:"Gürültü ölçülüyor",calibrationDone:"Kalibrasyon tamamlandı",calibrationFailed:"Kalibrasyon başarısız; girişi kontrol edip tekrar deneyin.",fullScale:"Tam seviye",release:"Sönümleme",attackThreshold:"Vuruş eşiği",pitchConfidence:"Nota güveni",audioHint:"Gürültü eşiğinin altı sessizlik sayılır. Tam seviye, tüm LED'leri yakacak ses düzeyidir. Sönümleme, seviye düşünce LED'lerin ne kadar hızlı söneceğini belirler. Vuruş eşiği düşerse algılama hassaslaşır. Nota güveni düşerse daha bozuk sinyallerin notası da kabul edilir.",resetDefaults:"Varsayılanları sıfırla",applyNow:"Uygula",connected:"bağlandı",applied:"uygulandı",connectionFailed:"bağlantı kurulamadı",offline:"çevrimdışı",defaultsRestored:"varsayılanlar yüklendi",waiting:"Örnekler bekleniyor…",dc:"DC",pp:"tepeden tepeye",rms:"RMS",rate:"örnekleme",crossings:"geçiş/s",adcNotRunning:"ADC çalışmıyor",clipping:"ADC sınırında",adcRail:"ADC sınırına yakın",outOfRange:"Hassas ölçüm aralığı dışında",biasOff:"Bias görünmüyor (beklenen ~1,65 V)",noSignal:"Sinyal yok",noiseGateConfirm:"Tüm LED ayarları varsayılanlara sıfırlansın mı?",preset:"Hazır ayar",attack:"vuruş",onset:"atak",attacks:"vuruş",leds:"LED'ler"}
 };
 const PRESET_NAMES={en:["Classic VU","Rainbow notes","Melody trail","Slide","Blues","Stage","Metal","Chill","Party","Campfire","Night ocean","Strobe","Fireworks","Rhythm","Starry night"],tr:["Klasik VU","Gökkuşağı notaları","Melodi izi","Kaydırma","Blues","Sahne","Metal","Sakin","Parti","Kamp ateşi","Gece okyanusu","Stroboskop","Havai fişek","Ritim","Yıldızlı gece"]};
 const DESC={
@@ -220,6 +229,7 @@ function applyLanguage(){
   if(error)$("stat").textContent=(language==="tr"?"Hata ":"error ")+error[1];
   document.querySelectorAll("#presets button").forEach((b,i)=>b.textContent=PRESET_NAMES[language][i]||b.textContent);
   desc();
+  drawSys();
 }
 const NOTES=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
 const USES=["c","s","sc","","","t","st","st","st","stc","stc","s","s","","tc","","t","tc","stc","tc"];
@@ -265,6 +275,7 @@ function fill(c){
   const lc=$("ledCount");   // a count set over serial may not be in the list
   if(![...lc.options].some(o=>+o.value===c.ledCount))lc.add(new Option(c.ledCount,c.ledCount));
   lc.value=c.ledCount;
+  $("ledN").textContent=c.ledCount;
   $("power").checked=c.power;
   $("brightness").value=c.brightness;
   $("mode").value=c.mode;
@@ -427,6 +438,23 @@ async function pollAdc(){
   setTimeout(pollAdc,200);
 }
 
+// System card: last restart reason, uptime, memory. Polls only while open,
+// and opens itself after an abnormal restart (crash, watchdog, brownout).
+let sys=null;
+function drawSys(){
+  if(!sys)return;
+  const c=$("sysReset");c.textContent=t("rst_"+sys.reset);c.className="chip "+(sys.abnormal?"bad":"ok");
+  const p=n=>String(n).padStart(2,"0");
+  $("sysUp").textContent=`${Math.floor(sys.up/3600)}:${p(Math.floor(sys.up/60)%60)}:${p(sys.up%60)}`;
+  $("sysHeap").textContent=`${Math.round(sys.heap/1024)} KB (${t("lowest")} ${Math.round(sys.minHeap/1024)} KB)`;
+}
+async function pollSys(first){
+  if(first||(!document.hidden&&$("sysCard").open)){
+    try{sys=await (await fetch("/api/system")).json();if(first&&sys.abnormal)$("sysCard").open=true;drawSys();}catch(e){}
+  }
+  setTimeout(pollSys,2000);
+}
+
 $("language").addEventListener("change",e=>{language=e.target.value;localStorage.setItem("guitarRgbLanguage",language);applyLanguage();});
 applyLanguage();
 document.addEventListener("input",onEdit);
@@ -466,6 +494,8 @@ load();
 loadPresets();
 poll();
 pollAdc();
+pollSys(true);
+$("ledCount").addEventListener("change",e=>$("ledN").textContent=e.target.value);
 </script>
 </body></html>
 )rawhtml";
@@ -569,6 +599,14 @@ static void handleAdc() {
   server.send(200, "application/json", out);
 }
 
+static void handleSystem() {
+  char b[160];
+  snprintf(b, sizeof(b), "{\"reset\":\"%s\",\"abnormal\":%s,\"up\":%lu,\"heap\":%u,\"minHeap\":%u}",
+           ResetReason::key(), ResetReason::abnormal() ? "true" : "false",
+           (unsigned long)(millis() / 1000UL), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap());
+  server.send(200, "application/json", b);
+}
+
 static void handleStartNoiseCalibration() {
   if (!AudioInput::stats().running) {
     server.send(409, "application/json", "{\"ok\":false,\"error\":\"input_unavailable\"}");
@@ -642,6 +680,7 @@ void webPortalBegin(const CRGB* leds, uint16_t numLeds) {
   server.on("/api/reset",  HTTP_POST, handleReset);
   server.on("/api/leds",   HTTP_GET,  handleLeds);
   server.on("/api/adc",    HTTP_GET,  handleAdc);
+  server.on("/api/system", HTTP_GET,  handleSystem);
   server.on("/api/tuner",  HTTP_POST, handleTuner);
   server.on("/api/calibrate", HTTP_POST, handleStartNoiseCalibration);
   server.on("/api/calibrate", HTTP_GET, handleNoiseCalibrationStatus);

@@ -1,0 +1,40 @@
+# Builds the firmware for both boards and runs the host unit tests on every
+# push to main (commits go straight to main, so this is the safety net).
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # Toolchains and libraries are pinned in platformio.ini, so the cache
+      # key only changes when that file does.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Host unit tests (lib/dsp)
+        run: pio test -e native
+
+      - name: Build XIAO ESP32S3 firmware
+        run: pio run -e xiao_esp32s3
+
+      - name: Build ESP32 DevKit firmware
+        run: pio run -e esp32dev
