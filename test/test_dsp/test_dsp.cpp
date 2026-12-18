@@ -9,6 +9,7 @@
  */
 #include <unity.h>
 #include <cmath>
+#include <cstdio>
 #include <vector>
 #include "EnvelopeDetector.h"
 #include "AttackDetector.h"
