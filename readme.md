@@ -1029,8 +1029,8 @@ Firmware notes:
 - FastLED is pinned to 3.7.8. FastLED 3.10.x does not detect the ESP32 RMT driver on Arduino-ESP32 core 2.0.x and falls back to a blocking bit-bang driver that flickers with Wi-Fi active.
 - Partitions: the XIAO uses the board's `default_8MB.csv` (two 3.2 MB app slots, room for OTA); the DevKit uses `huge_app.csv` (3 MB app, no OTA).
 - On the XIAO ESP32S3, guitar input uses the ADC digital controller with DMA (the S3 has no I2S ADC mode), so sample timing is set by hardware. Measured on the XIAO:
-  - The ADC also runs at 32 kHz and sample pairs are averaged to 16 kHz, as on the DevKit.
-  - The true output rate is ~16.03 kHz (5 MHz / 78 / 2 = 32051 Hz, halved; measured 16022–16030 Hz).
+  - Oversampling: the ADC runs at ~80.6 kHz and each group of 5 results is averaged, giving ~16.13 kHz. Averaging N samples lowers the ADC's own (white) noise by 10·log10(N) dB. Measured with the guitar connected and the strings quiet: raw input noise -46.1 dB RMS with pairs at 32 kHz (as on the DevKit), -50.3 dB with groups of 4 at 64 kHz, -51.8 dB with groups of 5. The S3 maximum is 83.3 kHz, so 5 is the most that keeps ~16 kHz.
+  - The true output rate is ~16.13 kHz: the digital controller clock is 2.5 MHz and the driver rounds the interval down, so 80000 requested gives 2.5 MHz / 31 = 80645 Hz, divided by 5 = 16129 Hz (measured 16127–16128 Hz).
   - Each DMA result is 4 bytes carrying the ADC unit and channel; results from any other channel are dropped. A pair can straddle two reads, so a pending half-pair is carried over.
   - The S3 ADC saturates at ~3.15 V (internal pull-up reads raw 4095). Around the 1.65 V bias that gives ~1.45 V of upward swing instead of ~0.8 V on the DevKit. Full scale is that swing, so the same signal reads a few dB lower than on the DevKit: run **Calibrate** again after switching boards.
   - With no input connected the pin reads 0 V.
@@ -1064,6 +1064,7 @@ The DSP classes live in `lib/dsp/` as plain C++ (no Arduino). `AudioAnalyzer` ho
 
 ## Phase 2: VU level
 
+- The level (and pitch) path first goes through a 2 kHz low-pass (2nd-order Butterworth, `lib/dsp/Biquad.h`). Most of the ESP32 ADC's noise is above 2 kHz: on the XIAO ~80% of the noise power, while the guitar's fundamentals end at 1319 Hz (E6, 24th fret). On recorded board noise it removes ~7 dB of noise (4th order would add only 0.3 dB); a plucked note loses < 0.1 dB at E2 and ~1.5 dB at E5 (upper harmonics), ~3.5 dB at E6, so every note ends up further above the noise. The attack detector keeps the full band, since the pick click is in the high frequencies.
 - Peak envelope of the DC-free signal: 2 ms attack, configurable release (default 120 ms).
 - Converted to dB relative to the clean swing above the 1.65V bias (0.8V), then mapped linearly in dB from the **noise gate** (level 0, default -45 dB) to **full scale** (level 1, default -6 dB). dB mapping makes LED steps feel even from soft to hard playing.
 
@@ -1075,7 +1076,7 @@ The DSP classes live in `lib/dsp/` as plain C++ (no Arduino). `AudioAnalyzer` ho
 - The estimate rises (3 dB/s, 1 dB/s when more than 10 dB away) only while the input looks like noise: steady (within 3 dB over the last second, with less than 0.8 dB between the window's two halves), no attack for 1 s and no pitch. A ringing note, a note fading into the noise, a ringing chord or picking never qualifies, so playing does not raise the gate.
 - Gate = estimate + 5 dB, at most 6 dB below full scale. The estimate starts at -25 dB, so the gate is closed at boot and settles onto the noise within about a second.
 - The estimate is kept up to date with the automatic gate off too, and printed by `feat` (`noise=`).
-- Measured on the XIAO with the buffer connected: noise envelope peaks ~-44 dB, automatic gate ~-39 dB; level stays 0 and no attacks fire while idle, and the DSP CPU load drops from ~20% (gate -72 dB, YIN running on noise) to ~7%.
+- Measured on the XIAO with the buffer connected: before the low-pass and 5x oversampling the noise envelope peaked at ~-44 dB without the guitar and ~-40 dB with it (automatic gate ~-39 / -35 dB); with both, ~-52 dB with the guitar connected (gate ~-45 dB). Level stays 0 and no attacks fire while idle, and the DSP CPU load stays ~7% (~20% when a manual gate sits below the noise and YIN runs on it).
 
 ## Phase 3: Attack detection
 
@@ -1129,7 +1130,7 @@ Two notes ringing at once (a chord, or a previous string still ringing) are out 
 pio test -e native
 ```
 
-`test/test_dsp` plays scripted guitar parts through `PluckSynth` with ADC noise and hum, and checks the same DSP code the firmware runs:
+`test/test_dsp` plays scripted guitar parts through `PluckSynth` with ADC noise and hum, and checks them through the firmware's `AudioAnalyzer` (low-pass, envelope, attack detector):
 
 - silence: level 0, no attacks
 - soft pick gives a low level, hard pick a high level; harder pick gives a stronger attack
@@ -1158,6 +1159,7 @@ pio test -e native
 - a soft melody ~13 dB above the noise: every attack detected, the gate does not rise
 - a low E left to ring for 8 s, and a ringing power chord: the gate does not rise
 - with the automatic gate off, the manual gate is used
+- the 2 kHz low-pass lowers white ADC noise by more than 4 dB in the level path, and every note from E2 to E6 stands further above the noise than without it (peak loss under 2 dB up to E5)
 
 GitHub Actions (`.github/workflows/build.yml`) runs these tests and builds the firmware for both boards on every push to `main`.
 

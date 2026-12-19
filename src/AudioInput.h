@@ -24,7 +24,15 @@
 namespace AudioInput {
   constexpr uint32_t SAMPLE_RATE = 16000;   // Hz, nominal
 #if CONFIG_IDF_TARGET_ESP32S3
-  constexpr float    ACTUAL_RATE = 16025.6f; // Hz: 5 MHz / 78 / 2 = 32051 Hz, halved (measured 16022-16030)
+  // The ADC runs 5x faster and each group of OVERSAMPLE results is averaged:
+  // averaging N samples lowers the ADC's own (white) noise by 10*log10(N) dB
+  // (measured: 4.2 dB going from pairs at 32 kHz to groups of 4 at 64 kHz,
+  // 1.5 dB more with 5 at 80 kHz). The digital controller clock is 2.5 MHz
+  // and the driver rounds its interval down: 80000 requested -> 2.5 MHz / 31
+  // = 80645 Hz. The S3 maximum is 83333 Hz, so 5 is the most that keeps ~16 kHz.
+  constexpr uint32_t OVERSAMPLE  = 5;
+  constexpr uint32_t ADC_RAW_HZ  = 80000;  // requested
+  constexpr float    ACTUAL_RATE = 2500000.0f / (2500000 / ADC_RAW_HZ) / OVERSAMPLE;   // 16129 Hz (measured 16127-16128)
   constexpr int      ADC_GPIO    = 1;       // XIAO pin D0 = ADC1_CH0, usable with Wi-Fi on
   // Range Espressif specifies for the ESP32-S3 ADC at 11 dB attenuation.
   constexpr float    ACCURATE_LO_V = 0.000f;

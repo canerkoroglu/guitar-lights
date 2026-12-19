@@ -10,6 +10,7 @@
 #include <vector>
 #include "AudioAnalyzer.h"
 #include "PluckSynth.h"
+#include "EnvelopeDetector.h"
 
 static constexpr float  FS    = 16025.6f;   // actual rate on the XIAO ESP32S3
 static constexpr float  FULL  = 1900.0f;    // LSB swing from 1.65 V bias to ~3.1 V
@@ -144,6 +145,84 @@ void test_manual_gate_is_used_when_auto_is_off() {
   TEST_ASSERT_EQUAL_FLOAT(AnalyzerParams().gateDb, s.back().gate);
 }
 
+// ---- 2 kHz low-pass in the level path ------------------------------------
+
+// One pluck (or none) plus uniform noise, as samples.
+static std::vector<float> synth(float midi, float peak, float noiseAmp, double seconds) {
+  PluckSynth s;
+  s.configure(FS);
+  if (peak > 0.0f) s.pluck(hz(midi), peak);
+  std::vector<float> x((size_t)(seconds * FS));
+  s.render(x.data(), x.size());
+  uint32_t rng = 9;
+  for (float& v : x) {
+    rng = rng * 1664525u + 1013904223u;
+    v += noiseAmp * ((int32_t)rng / 2147483648.0f);
+  }
+  return x;
+}
+
+// Envelope dB per 4 ms hop: through AudioAnalyzer, or straight from an
+// unfiltered EnvelopeDetector (the level path before the low-pass).
+static std::vector<float> levelDb(const std::vector<float>& x, bool filtered) {
+  std::vector<float> out;
+  AudioAnalyzer    an;
+  AnalyzerParams   p;
+  EnvelopeDetector env;
+  an.configure(FS, FULL);
+  env.configure(FS, 2.0f, p.releaseMs);
+  for (size_t i = 0; i + AttackDetector::HOP <= x.size(); i += AttackDetector::HOP) {
+    if (filtered) {
+      an.process(&x[i], AttackDetector::HOP, p);
+      out.push_back(an.output().db);
+    } else {
+      env.process(&x[i], AttackDetector::HOP);
+      out.push_back(EnvelopeDetector::toDb(env.envelope(), FULL));
+    }
+  }
+  return out;
+}
+
+static float meanFrom(const std::vector<float>& v, size_t from) {
+  double sum = 0.0;
+  for (size_t i = from; i < v.size(); i++) sum += v[i];
+  return (float)(sum / (v.size() - from));
+}
+
+static float maxOf(const std::vector<float>& v) {
+  float m = -1e9f;
+  for (float x : v) m = std::fmax(m, x);
+  return m;
+}
+
+void test_low_pass_removes_adc_hiss() {
+  const auto x   = synth(0, 0.0f, 12.0f, 3.0);   // white noise, as from the ADC
+  const float raw = meanFrom(levelDb(x, false), 250);
+  const float lp  = meanFrom(levelDb(x, true), 250);
+  char msg[96];
+  snprintf(msg, sizeof(msg), "noise %.1f dB unfiltered, %.1f dB filtered", raw, lp);
+  TEST_ASSERT_TRUE_MESSAGE(lp < raw - 4.0f, msg);
+}
+
+// The low-pass trims a little off high notes (their upper harmonics) but
+// removes more noise, so every note stands further above the noise.
+void test_low_pass_improves_signal_to_noise_for_every_note() {
+  const auto  n        = synth(0, 0.0f, 12.0f, 3.0);
+  const float noiseRaw = meanFrom(levelDb(n, false), 250);
+  const float noiseLp  = meanFrom(levelDb(n, true), 250);
+  const float notes[]  = {40, 52, 64, 76, 88};   // E2 .. E6 (24th fret, highest note)
+  for (float m : notes) {
+    const auto  x   = synth(m, 400.0f, 0.0f, 0.5);
+    const float raw = maxOf(levelDb(x, false));
+    const float lp  = maxOf(levelDb(x, true));
+    char msg[128];
+    snprintf(msg, sizeof(msg), "MIDI %.0f: peak %.1f -> %.1f dB, above noise %.1f -> %.1f dB",
+             m, raw, lp, raw - noiseRaw, lp - noiseLp);
+    TEST_ASSERT_TRUE_MESSAGE(lp - noiseLp > raw - noiseRaw, msg);
+    TEST_ASSERT_TRUE_MESSAGE(lp > raw - (m <= 76 ? 2.0f : 4.0f), msg);   // up to the 12th fret: < 2 dB
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_gate_starts_closed_and_settles_above_noise);
@@ -153,5 +232,7 @@ int main(int, char**) {
   RUN_TEST(test_long_ringing_note_does_not_raise_the_gate);
   RUN_TEST(test_ringing_chord_does_not_raise_the_gate);
   RUN_TEST(test_manual_gate_is_used_when_auto_is_off);
+  RUN_TEST(test_low_pass_removes_adc_hiss);
+  RUN_TEST(test_low_pass_improves_signal_to_noise_for_every_note);
   return UNITY_END();
 }

@@ -8,6 +8,7 @@ static constexpr float AUTO_RANGE_DB = 6.0f;   // automatic gate stays this far 
 void AudioAnalyzer::configure(float fs, float fullScaleLsb) {
   fs_        = fs;
   fullScale_ = fullScaleLsb;
+  lp_.lowPass(fs, LEVEL_LP_HZ);
   att_.configure(fs);
   noise_.configure(AttackDetector::HOP / fs);
   yin_.configure(fs, MIN_HZ, MAX_HZ, PITCH_WINDOW);
@@ -23,14 +24,16 @@ void AudioAnalyzer::process(const float* ac, size_t n, const AnalyzerParams& p) 
   }
 
   for (size_t i = 0; i < n; i++) {
-    ring_[ringPos_] = ac[i];
+    const float lp = lp_.process(ac[i]);
+    ring_[ringPos_] = lp;
     ringPos_ = (ringPos_ + 1) % ring_.size();
     if (filled_ < ring_.size()) filled_++;
 
+    hopLp_[hopFill_] = lp;
     hop_[hopFill_++] = ac[i];
     if (hopFill_ == AttackDetector::HOP) {
       hopFill_ = 0;
-      env_.process(hop_, AttackDetector::HOP);
+      env_.process(hopLp_, AttackDetector::HOP);
       out_.db     = EnvelopeDetector::toDb(env_.envelope(), fullScale_);
       out_.gateDb = p.autoGate ? std::fmin(noise_.gateDb(), p.fullDb - AUTO_RANGE_DB) : p.gateDb;
       out_.level  = EnvelopeDetector::normalize(out_.db, out_.gateDb, p.fullDb);

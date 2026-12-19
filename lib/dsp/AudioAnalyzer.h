@@ -1,6 +1,7 @@
 /*
  * AudioAnalyzer — the whole analysis chain for DC-free guitar samples:
  *
+ *   2 kHz low-pass   -> level and pitch paths only (ADC hiss)
  *   EnvelopeDetector -> dB -> 0..1 level           Phase 2
  *   NoiseFloor       -> automatic noise gate
  *   AttackDetector   -> attack events              Phase 3
@@ -14,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+#include "Biquad.h"
 #include "EnvelopeDetector.h"
 #include "NoiseFloor.h"
 #include "AttackDetector.h"
@@ -45,6 +47,11 @@ public:
   static constexpr size_t PITCH_WINDOW = 384;    // YIN integration window (24 ms)
   static constexpr float  MIN_HZ       = 70.0f;  // below low E, covers drop D (73.4 Hz)
   static constexpr float  MAX_HZ       = 1400.0f;// above E6, 24th fret on high E
+  // Level/pitch low-pass. Most of the ESP32 ADC's noise is above 2 kHz
+  // (measured on the XIAO: ~80% of it), while the guitar's fundamentals end
+  // at 1319 Hz (E6): this removes ~7 dB of noise and ~0.75 dB of E6. The
+  // attack detector still gets the full band, for the pick click.
+  static constexpr float  LEVEL_LP_HZ  = 2000.0f;
 
   void configure(float sampleRate, float fullScaleLsb);
   void process(const float* ac, size_t n, const AnalyzerParams& p);
@@ -54,6 +61,7 @@ private:
   void analyzePitch(const AnalyzerParams& p);
 
   float            fs_ = 16000.0f, fullScale_ = 900.0f, releaseMs_ = -1.0f;
+  Biquad           lp_;
   EnvelopeDetector env_;
   NoiseFloor       noise_;
   uint32_t         hopsSinceAttack_ = 0;
@@ -61,7 +69,8 @@ private:
   PitchDetector    yin_;
   PitchTracker     tracker_;
 
-  float              hop_[AttackDetector::HOP] = {};
+  float              hop_[AttackDetector::HOP] = {};     // full band, for attacks
+  float              hopLp_[AttackDetector::HOP] = {};   // low-passed, for the level
   size_t             hopFill_ = 0;
   std::vector<float> ring_, frame_;   // latest samples for YIN
   size_t             ringPos_ = 0, filled_ = 0, sincePitch_ = 0;

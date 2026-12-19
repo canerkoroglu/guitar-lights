@@ -2,8 +2,8 @@
  * Host unit tests for the audio DSP (Phase 2 VU level, Phase 3 attacks).
  *
  * Plays scripted guitar parts through PluckSynth, adds ADC-like noise and
- * mains hum, and runs the same EnvelopeDetector / AttackDetector code the
- * firmware uses.
+ * mains hum, and runs the same AudioAnalyzer (2 kHz level low-pass,
+ * EnvelopeDetector, AttackDetector) the firmware uses.
  *
  *   pio test -e native
  */
@@ -11,8 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <vector>
-#include "EnvelopeDetector.h"
-#include "AttackDetector.h"
+#include "AudioAnalyzer.h"
 #include "PluckSynth.h"
 
 static constexpr float FS         = 15937.5f;   // actual rate on the ESP32
@@ -38,14 +37,20 @@ struct Result {
 
 static float hz(float midi) { return 440.0f * std::pow(2.0f, (midi - 69.0f) / 12.0f); }
 
+// Runs the firmware's AudioAnalyzer (2 kHz low-pass, envelope, attack
+// detector, pitch) one 4 ms hop at a time.
 static Result run(const std::vector<Event>& events, double seconds) {
-  PluckSynth       strings[2];
-  EnvelopeDetector env;
-  AttackDetector   att;
+  PluckSynth     strings[2];
+  AudioAnalyzer  an;
+  AnalyzerParams p;
+  p.gateDb    = GATE_DB;
+  p.fullDb    = FULL_DB;
+  p.attackDb  = ATTACK_DB;
+  p.releaseMs = 120.0f;
   strings[0].configure(FS);
   strings[1].configure(FS);
-  env.configure(FS, 2.0f, 120.0f);
-  att.configure(FS);
+  an.configure(FS, FULL_SCALE);
+  uint32_t lastAttacks = 0;
 
   Result   r;
   float    buf[AttackDetector::HOP], other[AttackDetector::HOP];
@@ -69,14 +74,14 @@ static Result run(const std::vector<Event>& events, double seconds) {
       buf[i] += 3.0f * ((int32_t)rng / 2147483648.0f)          // ADC noise, +-3 LSB
               + 1.5f * (float)std::sin(2.0 * M_PI * 50.0 * ts);  // mains hum
     }
-    env.process(buf, AttackDetector::HOP);
-    const float db  = EnvelopeDetector::toDb(env.envelope(), FULL_SCALE);
-    const float lvl = EnvelopeDetector::normalize(db, GATE_DB, FULL_DB);
-    if (att.processHop(buf, db, ATTACK_DB, db > GATE_DB)) {
+    an.process(buf, AttackDetector::HOP, p);
+    const AnalyzerOutput& o = an.output();
+    if (o.attacks != lastAttacks) {
+      lastAttacks = o.attacks;
       r.attacks.push_back(t);
-      r.strengths.push_back(lvl);
+      r.strengths.push_back(o.attackStrength);
     }
-    r.level.push_back(lvl);
+    r.level.push_back(o.level);
   }
   return r;
 }

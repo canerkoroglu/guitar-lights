@@ -10,13 +10,14 @@
 #include "AudioDsp.h"
 
 /*
- * Both chips sample at 32 kHz and average pairs of samples to 16 kHz:
- * this keeps one pipeline for both and lowers ADC noise.
+ * Both chips sample faster than 16 kHz and average groups of samples down
+ * to ~16 kHz, which lowers the ADC's own noise: the ESP32 runs at 32 kHz
+ * (pairs), the ESP32-S3 at 80.6 kHz (groups of AudioInput::OVERSAMPLE = 5).
  *
  * ESP32-S3 (XIAO ESP32S3): the S3 has no I2S built-in ADC mode, so the ADC
  * digital controller writes 4-byte results (12-bit data, unit, channel)
- * into DMA. Results from any other unit/channel are dropped. A pair can
- * straddle two reads, so a pending half-pair is carried over. The driver
+ * into DMA. Results from any other unit/channel are dropped. A group can
+ * straddle two reads, so a partial group is carried over. The driver
  * reports ESP_ERR_INVALID_STATE with valid data when its buffer overflowed;
  * that still counts as a successful read.
  *
@@ -38,10 +39,9 @@
 
 namespace {
 
-constexpr uint32_t       RAW_RATE  = AudioInput::SAMPLE_RATE * 2;   // pairs are averaged
-constexpr size_t         DMA_LEN   = 512;              // raw samples per read (16 ms)
+constexpr size_t         DMA_LEN   = 512;              // raw samples per read (6.3 ms S3, 16 ms ESP32)
 constexpr uint32_t       WINDOW_US = 250000;           // statistics window
-// Data arrives every 8 ms (S3) or 16 ms (ESP32 I2S). Three failed reads in a
+// Data arrives every ~6 ms (S3) or 16 ms (ESP32 I2S). Three failed reads in a
 // row restart the ADC, so a stalled DMA costs ~0.3 s of audio.
 constexpr uint32_t       READ_TIMEOUT_MS = 100;
 constexpr uint8_t        RECOVERY_ERRORS = 3;
@@ -68,19 +68,22 @@ float rawToV(int raw) {
 
 // ---- ADC capture backends ----------------------------------------------
 // startAdc() / stopAdc() own the hardware; readBlock() blocks for up to
-// READ_TIMEOUT and fills `out` with 16 kHz samples (averaged pairs), at most
-// DMA_LEN / 2 of them. It returns false on a driver error or timeout.
+// READ_TIMEOUT and fills `out` with ~16 kHz samples (averaged groups), at
+// most DMA_LEN / 2 of them. It returns false on a driver error or timeout.
 
 #if CONFIG_IDF_TARGET_ESP32S3
 
 constexpr adc1_channel_t CHANNEL     = ADC1_CHANNEL_0;   // GPIO1, XIAO pin D0
 constexpr uint32_t       RESULT_SIZE = SOC_ADC_DIGI_RESULT_BYTES;   // 4 bytes per sample
-constexpr uint32_t       FRAME_BYTES = 1024;             // DMA interrupt every 256 samples (8 ms)
-constexpr uint32_t       STORE_BYTES = 8 * FRAME_BYTES;  // driver buffer, 64 ms
-int pendingHalf = -1;   // first sample of a pair that ended a read
+constexpr uint32_t       FRAME_BYTES = 1024;             // DMA interrupt every 256 samples (3.2 ms)
+constexpr uint32_t       STORE_BYTES = 16 * FRAME_BYTES; // driver buffer, 51 ms
+constexpr uint32_t       N_AVG       = AudioInput::OVERSAMPLE;
+int groupSum = 0;        // partial group carried over between reads
+uint32_t groupLen = 0;
 
 bool startAdc() {
-  pendingHalf = -1;
+  groupSum = 0;
+  groupLen = 0;
   adc_digi_init_config_t init = {};
   init.max_store_buf_size = STORE_BYTES;
   init.conv_num_each_intr = FRAME_BYTES;
@@ -99,7 +102,7 @@ bool startAdc() {
   cfg.conv_limit_num = 250;
   cfg.pattern_num    = 1;
   cfg.adc_pattern    = &pattern;
-  cfg.sample_freq_hz = RAW_RATE;
+  cfg.sample_freq_hz = AudioInput::ADC_RAW_HZ;
   cfg.conv_mode      = ADC_CONV_SINGLE_UNIT_1;
   cfg.format         = ADC_DIGI_OUTPUT_FORMAT_TYPE2;
   if (adc_digi_controller_configure(&cfg) != ESP_OK || adc_digi_start() != ESP_OK) {
@@ -124,10 +127,11 @@ bool readBlock(uint16_t* out, size_t& count) {
   for (uint32_t i = 0; i + RESULT_SIZE <= bytes; i += RESULT_SIZE) {
     const adc_digi_output_data_t* d = reinterpret_cast<const adc_digi_output_data_t*>(&buf[i]);
     if (d->type2.unit != 0 || d->type2.channel != CHANNEL) continue;
-    const int v = d->type2.data;
-    if (pendingHalf < 0) { pendingHalf = v; continue; }
-    if (count < DMA_LEN / 2) out[count++] = (uint16_t)((pendingHalf + v + 1) / 2);
-    pendingHalf = -1;
+    groupSum += d->type2.data;
+    if (++groupLen < N_AVG) continue;
+    if (count < DMA_LEN / 2) out[count++] = (uint16_t)((groupSum + N_AVG / 2) / N_AVG);
+    groupSum = 0;
+    groupLen = 0;
   }
   return true;
 }
@@ -140,7 +144,7 @@ constexpr adc1_channel_t CHANNEL   = ADC1_CHANNEL_6;   // GPIO34
 i2s_config_t makeI2sConfig() {
   i2s_config_t cfg = {};
   cfg.mode                 = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_RX | I2S_MODE_ADC_BUILT_IN);
-  cfg.sample_rate          = RAW_RATE;
+  cfg.sample_rate          = AudioInput::SAMPLE_RATE * 2;   // pairs are averaged
   cfg.bits_per_sample      = I2S_BITS_PER_SAMPLE_16BIT;
   cfg.channel_format       = I2S_CHANNEL_FMT_ONLY_LEFT;
   cfg.communication_format = I2S_COMM_FORMAT_STAND_I2S;
@@ -241,7 +245,7 @@ void audioTask(void*) {
       continue;
     }
     consecutiveErrors = 0;
-    if (count == 0) continue;   // only half a pair arrived
+    if (count == 0) continue;   // only part of a group arrived
 
     const Settings settings = ConfigStore::snapshot();
 
