@@ -2,6 +2,7 @@
  * AudioAnalyzer — the whole analysis chain for DC-free guitar samples:
  *
  *   EnvelopeDetector -> dB -> 0..1 level           Phase 2
+ *   NoiseFloor       -> automatic noise gate
  *   AttackDetector   -> attack events              Phase 3
  *   PitchDetector    -> YIN estimate every 16 ms   Phase 4
  *   PitchTracker     -> steady note, cents, hold   Phase 4
@@ -14,12 +15,14 @@
 #include <cstdint>
 #include <vector>
 #include "EnvelopeDetector.h"
+#include "NoiseFloor.h"
 #include "AttackDetector.h"
 #include "PitchDetector.h"
 #include "PitchTracker.h"
 
 struct AnalyzerParams {
-  float gateDb    = -45.0f;   // quieter = silence (level 0, no attacks, no pitch)
+  bool  autoGate  = false;    // gate follows the measured noise (NoiseFloor) instead of gateDb
+  float gateDb    = -45.0f;   // manual gate: quieter = silence (level 0, no attacks, no pitch)
   float fullDb    = -6.0f;    // this loud = level 1
   float releaseMs = 120.0f;   // level fall time
   float attackDb  = 6.0f;     // attack threshold: rise within 12 ms
@@ -28,6 +31,8 @@ struct AnalyzerParams {
 
 struct AnalyzerOutput {
   float      level = 0.0f, db = -120.0f, rise = 0.0f;
+  float      gateDb  = -45.0f;     // gate in use (manual, or automatic)
+  float      noiseDb = 0.0f;       // NoiseFloor estimate, kept up to date in both modes
   uint32_t   attacks = 0;          // increments once per attack
   float      attackStrength = 0.0f;
   PitchState pitch;
@@ -50,6 +55,8 @@ private:
 
   float            fs_ = 16000.0f, fullScale_ = 900.0f, releaseMs_ = -1.0f;
   EnvelopeDetector env_;
+  NoiseFloor       noise_;
+  uint32_t         hopsSinceAttack_ = 0;
   AttackDetector   att_;
   PitchDetector    yin_;
   PitchTracker     tracker_;

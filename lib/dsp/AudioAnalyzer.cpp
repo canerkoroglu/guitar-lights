@@ -2,11 +2,14 @@
 #include <cmath>
 
 static constexpr float ENV_ATTACK_MS = 2.0f;   // level follows a pick within a few ms
+static constexpr float QUIET_AFTER_S = 1.0f;   // no attack for this long (and no pitch) = maybe noise
+static constexpr float AUTO_RANGE_DB = 6.0f;   // automatic gate stays this far below full scale
 
 void AudioAnalyzer::configure(float fs, float fullScaleLsb) {
   fs_        = fs;
   fullScale_ = fullScaleLsb;
   att_.configure(fs);
+  noise_.configure(AttackDetector::HOP / fs);
   yin_.configure(fs, MIN_HZ, MAX_HZ, PITCH_WINDOW);
   tracker_.configure(fs / PITCH_HOP);
   ring_.assign(yin_.frameSize(), 0.0f);
@@ -28,13 +31,20 @@ void AudioAnalyzer::process(const float* ac, size_t n, const AnalyzerParams& p) 
     if (hopFill_ == AttackDetector::HOP) {
       hopFill_ = 0;
       env_.process(hop_, AttackDetector::HOP);
-      out_.db    = EnvelopeDetector::toDb(env_.envelope(), fullScale_);
-      out_.level = EnvelopeDetector::normalize(out_.db, p.gateDb, p.fullDb);
-      if (att_.processHop(hop_, out_.db, p.attackDb, out_.db > p.gateDb)) {
+      out_.db     = EnvelopeDetector::toDb(env_.envelope(), fullScale_);
+      out_.gateDb = p.autoGate ? std::fmin(noise_.gateDb(), p.fullDb - AUTO_RANGE_DB) : p.gateDb;
+      out_.level  = EnvelopeDetector::normalize(out_.db, out_.gateDb, p.fullDb);
+      hopsSinceAttack_++;
+      if (att_.processHop(hop_, out_.db, p.attackDb, out_.db > out_.gateDb)) {
         out_.attacks++;
         out_.attackStrength = out_.level;
+        hopsSinceAttack_ = 0;
       }
       out_.rise = att_.riseDb();
+
+      const bool quiet = hopsSinceAttack_ * AttackDetector::HOP >= QUIET_AFTER_S * fs_ && !out_.pitch.valid;
+      noise_.update(out_.db, quiet);
+      out_.noiseDb = noise_.noiseDb();
     }
 
     if (++sincePitch_ >= PITCH_HOP) {
@@ -45,7 +55,7 @@ void AudioAnalyzer::process(const float* ac, size_t n, const AnalyzerParams& p) 
 }
 
 void AudioAnalyzer::analyzePitch(const AnalyzerParams& p) {
-  const bool gateOpen = out_.db > p.gateDb;
+  const bool gateOpen = out_.db > out_.gateDb;
 
   // YIN only when there is something to analyse: saves CPU in silence.
   PitchDetector::Result r = {false, 0.0f, 1.0f};

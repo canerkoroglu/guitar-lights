@@ -44,6 +44,7 @@ const Preset PRESETS[] = {
 };
 
 constexpr size_t COUNT = sizeof(PRESETS) / sizeof(PRESETS[0]);
+int lastApplied = -1;
 
 }  // namespace
 
@@ -56,5 +57,8 @@ bool Presets::apply(size_t i) {
   String err;
   if (!ConfigStore::fromJson(PRESETS[i].json, err)) return false;
   ConfigStore::requestSave();
+  lastApplied = (int)i;
   return true;
 }
+
+int Presets::current() { return lastApplied; }

@@ -66,7 +66,8 @@ struct Settings {
   bool     reverse;            // mirror moving effects to match how the strip is mounted
 
   // Audio analysis (Phase 2 VU level, Phase 3 attacks)
-  int8_t   gateDb;             // quieter than this (dB re full scale) = silence, level 0
+  bool     autoGate;           // gate follows the measured noise floor (lib/dsp NoiseFloor)
+  int8_t   gateDb;             // manual gate: quieter than this (dB re full scale) = silence, level 0
   int8_t   fullDb;             // this loud lights every LED (dB re full scale)
   uint16_t releaseMs;          // how fast the level falls after playing stops
   uint8_t  attackDb;           // attack threshold: level rise within 12 ms (dB)

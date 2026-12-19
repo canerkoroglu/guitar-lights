@@ -15,4 +15,5 @@ namespace Presets {
   size_t      count();
   const char* name(size_t i);
   bool        apply(size_t i);   // false if i is out of range
+  int         current();         // last preset applied since boot, -1 if none
 }

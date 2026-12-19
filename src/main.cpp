@@ -25,13 +25,17 @@
  *                     with nothing connected (XIAO; GPIO34 has no pulls)
  *   adcrestart  restart the guitar input ADC, as after read failures
  *   hit [N] synthetic pick on MIDI note N (default 52 = E3), ringing for
- *           1 s: tries the audio effects without a guitar
+ *           1 s: tries the audio effects without a guitar (TestHit.h)
+ *   button down|up  simulate the mode button (ModeButton.h)
  *   wdtest  stall loop() to test the watchdog: the chip restarts after
  *           WDT_TIMEOUT_S and the next boot reports reset reason task_wdt
  *
  * Watchdog: if loop() or the audio task stops running for WDT_TIMEOUT_S the
  * chip restarts. The reason of the last restart is printed at boot, in the
  * heartbeat (rst=...) and on the web page (System card); see ResetReason.h.
+ *
+ * Mode button (XIAO D1 / DevKit GPIO25 to GND): short press = next preset,
+ * long press = LEDs on/off.
  *
  * Onboard LED (XIAO): blinks while booting, steady when ready, a short
  * flash every 10 s while a phone/laptop is on the Wi-Fi AP (StatusLed.h).
@@ -58,6 +62,8 @@
 #include "TunerMode.h"
 #include "StatusLed.h"
 #include "ResetReason.h"
+#include "ModeButton.h"
+#include "TestHit.h"
 
 // ---- Hardware ----
 #if CONFIG_IDF_TARGET_ESP32S3
@@ -81,13 +87,6 @@ static constexpr uint32_t HEARTBEAT_MS = 5000;
 // Task watchdog period. Longer than the worst case loop() can legitimately
 // block: the web server waits up to 5 s for a slow client.
 static constexpr uint32_t WDT_TIMEOUT_S = 8;
-
-// Serial "hit": a synthetic pick that rings for FAKE_HIT_MS, mixed into the
-// audio features, so audio effects can be tried without playing.
-static constexpr uint32_t FAKE_HIT_MS = 1000;
-static uint32_t fakeHitAt      = 0;
-static int      fakeHitNote    = -1;
-static bool     fakeHitPending = false;
 
 // Sized for the longest strip; Settings::ledCount says how many are fitted.
 // FastLED always sends the whole buffer and LEDs past ledCount stay black.
@@ -137,9 +136,9 @@ static void handleSerial() {
       Serial.println();
     } else if (line == "feat") {
       const AudioDsp::Snapshot d = AudioDsp::snapshot();
-      Serial.printf("feat level=%.3f db=%.1f rise=%.1f attacks=%u strength=%.2f "
+      Serial.printf("feat level=%.3f db=%.1f gate=%.1f noise=%.1f rise=%.1f attacks=%u strength=%.2f "
                     "pitch=%d note=%d midi=%.2f cents=%.1f conf=%.2f vel=%.1f cpu=%.1f\n",
-                    d.level, d.db, d.rise, (unsigned)d.attacks, d.attackStrength,
+                    d.level, d.db, d.gateDb, d.noiseDb, d.rise, (unsigned)d.attacks, d.attackStrength,
                     d.pitchValid, d.note, d.midi, d.cents, d.confidence, d.velocity,
                     d.cpu);
     } else if (line == "adc") {
@@ -164,16 +163,18 @@ static void handleSerial() {
       AudioInput::requestRestart();
       Serial.println(F("adc restart requested"));
     } else if (line == "hit" || line.startsWith("hit ")) {
-      fakeHitNote    = line.length() > 4 ? constrain((int)line.substring(4).toInt(), 24, 108) : 52;
-      fakeHitAt      = millis();
-      fakeHitPending = true;
-      Serial.printf("hit midi %d\n", fakeHitNote);
+      const int midi = line.length() > 4 ? constrain((int)line.substring(4).toInt(), 24, 108) : 52;
+      TestHit::trigger(midi);
+      Serial.printf("hit midi %d\n", midi);
+    } else if (line == "button down" || line == "button up") {
+      ModeButton::simulate(line == "button down");
+      Serial.println(line);
     } else if (line == "wdtest") {
       Serial.printf("stalling loop(); the watchdog restarts the chip in %u s\n", (unsigned)WDT_TIMEOUT_S);
       Serial.flush();
       for (;;) delay(1000);   // delay() yields, so only the watchdog notices
     } else if (line.length()) {
-      Serial.println(F("commands: {json} | cfg | presets | preset N | leds | feat | adc | scope | pull up|down|off | adcrestart | hit [N] | wdtest"));
+      Serial.println(F("commands: {json} | cfg | presets | preset N | leds | feat | adc | scope | pull up|down|off | adcrestart | hit [N] | button down|up | wdtest"));
     }
     line = "";
   }
@@ -208,6 +209,7 @@ void setup() {
   FastLED.clear(true);
 
   ConfigStore::begin();
+  ModeButton::begin();
   activeLeds = ConfigStore::snapshot().ledCount;
   engine.begin(leds, activeLeds);
 
@@ -225,6 +227,7 @@ void setup() {
     Serial.println(F("Guitar input: FAILED to start the ADC on " AUDIO_INPUT_PIN_LABEL));
   }
   Serial.println(F("LED data: " LED_PIN_LABEL));
+  Serial.println(F("Mode button: " MODE_BUTTON_PIN_LABEL " to GND"));
 
   Serial.printf("Wi-Fi AP \"%s\"  password \"%s\"\n", AP_SSID, AP_PASS);
   Serial.printf("Open http://%s/  or  http://%s.local/\n",
@@ -241,6 +244,7 @@ void setup() {
 void loop() {
   webPortalLoop();
   handleSerial();
+  ModeButton::loop();
   ConfigStore::loop();   // deferred settings save
 
   const uint32_t now = millis();
@@ -275,19 +279,7 @@ void loop() {
     audio.pitchVelocity  = d.velocity;
     seenAttacks = d.attacks;
 
-    if (fakeHitNote >= 0 && now - fakeHitAt < FAKE_HIT_MS) {
-      if (fakeHitPending) {
-        audio.attackDetected = true;
-        audio.attackStrength = 0.9f;
-        fakeHitPending = false;
-      }
-      audio.level         = fmaxf(audio.level, 0.9f * (1.0f - (now - fakeHitAt) / (float)FAKE_HIT_MS));
-      audio.pitchValid    = true;
-      audio.midiNote      = fakeHitNote;
-      audio.note          = fakeHitNote;
-      audio.cents         = 0.0f;
-      audio.pitchVelocity = 0.0f;
-    }
+    TestHit::apply(audio, now);
 
     const bool tunerActive = TunerMode::active();
     if (tunerActive) engine.renderTuner(s, now, audio);

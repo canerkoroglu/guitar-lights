@@ -20,6 +20,7 @@ void AudioDsp::process(const float* ac, size_t n, const Settings& s) {
   const uint32_t t0 = micros();
 
   AnalyzerParams p;
+  p.autoGate  = s.autoGate;
   p.gateDb    = s.gateDb;
   p.fullDb    = s.fullDb;
   p.releaseMs = s.releaseMs;
@@ -32,7 +33,7 @@ void AudioDsp::process(const float* ac, size_t n, const Settings& s) {
   cpu += (100.0f * us / (n * 1e6f / fs) - cpu) * 0.05f;
 
   const AnalyzerOutput& o = analyzer.output();
-  const Snapshot out = {o.level, o.db, o.rise, o.attacks, o.attackStrength,
+  const Snapshot out = {o.level, o.db, o.gateDb, o.noiseDb, o.rise, o.attacks, o.attackStrength,
                         o.pitch.valid, o.pitch.midi, o.pitch.midiNote, o.pitch.cents,
                         o.pitch.confidence, o.velocity, cpu};
   portENTER_CRITICAL(&mux);

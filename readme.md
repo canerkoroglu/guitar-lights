@@ -753,6 +753,8 @@ A long press may control brightness.
 
 A short press changes effect.
 
+Current firmware (`src/ModeButton.cpp`): one push button from XIAO D1 (DevKit GPIO25) to GND, using the internal pull-up, no other parts. A **short press** applies the next preset (wrapping around after the last; the first press after boot applies preset 0), and turns the LEDs on if they are off. A **long press** (0.8 s) turns the LEDs on or off, as soon as it is reached. Presses are debounced (30 ms) and go through the same settings merge and deferred save as the web page. Over USB serial, `button down` / `button up` simulate a press with no button wired.
+
 ---
 
 ## Phase 9 - Power / Guitar Integration
@@ -852,7 +854,7 @@ The effect layer should consume features.
 |---|---|---|
 | Guitar input (buffer output, through the 1kΩ) | **D0** (GPIO1, ADC1_CH0) | GPIO34 (ADC1_CH6) |
 | WS2812B data (through the 330Ω) | **D10** (GPIO9) | GPIO18 |
-| Mode button (planned, not in the firmware yet) | D1 (GPIO2) | GPIO25 |
+| Mode button (to GND; short press next preset, long press LEDs on/off) | D1 (GPIO2) | GPIO25 |
 | Buffer supply | 3V3 | 3V3 |
 | Common ground | GND | GND |
 
@@ -923,7 +925,7 @@ Effects (the number is what saved settings store; new effects are only ever appe
 Notes:
 
 - Effects that color by note use the **static color** while no pitch is known. Peak flash uses white. Sustain keeps the last note color through its fade. Police lights always use red and blue.
-- To try audio effects without a guitar, send `hit` (or `hit N` for MIDI note N) over USB serial: it acts like a hard pick on that note, ringing for 1 s.
+- To try audio effects without a guitar, press **Test pick** in the Live card (a random note in the pitch → position range), or send `hit` (or `hit N` for MIDI note N) over USB serial: it acts like a hard pick on that note, ringing for 1 s.
 - Everything with a direction respects **Reverse**.
 - The page dims the Speed, Trail and Static color rows when the selected effect does not use them.
 - Pitch direction caps band speed so a note jump does not alias into backwards motion, and ignores pitch changes under 1.5 semitones/s so vibrato does not read as movement.
@@ -972,7 +974,7 @@ Sunset   ff0000 ff3300 ff6600 ff9900 ff6633 ff3366 ff0066 cc0099 9900cc cc0099 f
 
 The preset table lives in firmware (`src/Presets.cpp`, name + partial settings JSON) and is applied through the same settings merge and 2-second deferred save as the web page, so the Phase 8 mode button can cycle presets without a phone. On the page, the **Presets** card sits right below the live preview: tapping a preset applies it, refreshes every control and shows "Preset: name".
 
-The **Audio** panel always uses the physical guitar input (XIAO D0, DevKit GPIO34). It shows a live level meter with an attack indicator and a pitch readout (note, cents, confidence), and lets you adjust the noise gate, full scale, release time, attack threshold and pitch confidence (see Audio Analysis below). **Calibrate** measures eight consecutive 250 ms noise windows while the strings are muted, sets the noise gate 10 dB above the noisiest measured RMS window, and keeps full scale at least 6 dB above the gate. The updated settings are saved through the normal deferred NVS save.
+The **Audio** panel always uses the physical guitar input (XIAO D0, DevKit GPIO34). It shows a live level meter with an attack indicator and a pitch readout (note, cents, confidence), and lets you adjust the noise gate, full scale, release time, attack threshold and pitch confidence (see Audio Analysis below). **Automatic noise gate** (on by default) keeps the gate a few dB above the measured noise by itself, and the gate label then shows the gate in use; moving the gate slider switches to manual. **Calibrate** measures eight consecutive 250 ms noise windows while the strings are muted, sets a manual noise gate 10 dB above the noisiest measured RMS window (switching the automatic gate off), and keeps full scale at least 6 dB above the gate. The updated settings are saved through the normal deferred NVS save.
 
 Settings apply to the LEDs immediately and are saved to flash (NVS) after 2 seconds without further changes, so they survive power cycles.
 
@@ -982,7 +984,8 @@ API (JSON):
 GET  /api/config   current settings
 POST /api/config   partial or full update, applied live
 POST /api/reset    restore defaults
-GET  /api/leds     {"leds": [...], "level", "db", "rise", "attacks", "note", "cents", "conf"}: LED colors (LED 0 first), audio level and pitch
+GET  /api/leds     {"leds": [...], "level", "db", "gate", "rise", "attacks", "note", "cents", "conf"}: LED colors (LED 0 first), audio level, noise gate in use and pitch
+POST /api/hit      synthetic hard pick on a random note in the pitch range, returns {"midi"}
 GET  /api/adc      guitar input stats + latest 512 samples
 GET  /api/system   {"reset", "abnormal", "up", "heap", "minHeap"}: last restart reason, uptime (s), free heap now and lowest (bytes)
 POST /api/calibrate   start noise-floor calibration (requires a live ADC)
@@ -1003,7 +1006,8 @@ cfg      print current settings
 presets  list the presets
 preset N apply preset N (deferred save, like the web page)
 leds     print the LED buffer as hex, LED 0 first
-feat     audio features: level, dB, onset, attacks, pitch (note, cents, confidence), DSP CPU %
+feat     audio features: level, dB, noise gate in use, measured noise floor, onset, attacks,
+         pitch (note, cents, confidence), DSP CPU %
 adc      guitar input statistics
 scope    latest 512 raw ADC samples
 pull up|down|off  weak internal pull on the input pin, to test the ADC with nothing
@@ -1011,6 +1015,8 @@ pull up|down|off  weak internal pull on the input pin, to test the ADC with noth
 adcrestart  restart the guitar input ADC from the audio task, as after read failures
 hit [N]  synthetic hard pick on MIDI note N (default 52 = E3), ringing for 1 s,
          to try audio effects without a guitar
+button down|up  simulate the mode button: down switches the pin's pull-up to a
+         pull-down so it reads like a pressed button
 wdtest   stall loop() to test the watchdog: the board restarts after 8 s and the
          next boot reports reset reason task_wdt
 ```
@@ -1060,6 +1066,16 @@ The DSP classes live in `lib/dsp/` as plain C++ (no Arduino). `AudioAnalyzer` ho
 
 - Peak envelope of the DC-free signal: 2 ms attack, configurable release (default 120 ms).
 - Converted to dB relative to the clean swing above the 1.65V bias (0.8V), then mapped linearly in dB from the **noise gate** (level 0, default -45 dB) to **full scale** (level 1, default -6 dB). dB mapping makes LED steps feel even from soft to hard playing.
+
+### Automatic noise gate
+
+`lib/dsp/NoiseFloor` learns how loud the input is when nothing is played, so the gate follows the noise without a manual calibration (another cable, USB or battery power, Wi-Fi load):
+
+- The noise level is the peak of the VU envelope over the last second. When it drops below the estimate, the estimate follows within ~0.3 s.
+- The estimate rises (3 dB/s, 1 dB/s when more than 10 dB away) only while the input looks like noise: steady (within 3 dB over the last second, with less than 0.8 dB between the window's two halves), no attack for 1 s and no pitch. A ringing note, a note fading into the noise, a ringing chord or picking never qualifies, so playing does not raise the gate.
+- Gate = estimate + 5 dB, at most 6 dB below full scale. The estimate starts at -25 dB, so the gate is closed at boot and settles onto the noise within about a second.
+- The estimate is kept up to date with the automatic gate off too, and printed by `feat` (`noise=`).
+- Measured on the XIAO with the buffer connected: noise envelope peaks ~-44 dB, automatic gate ~-39 dB; level stays 0 and no attacks fire while idle, and the DSP CPU load drops from ~20% (gate -72 dB, YIN running on noise) to ~7%.
 
 ## Phase 3: Attack detection
 
@@ -1135,11 +1151,19 @@ pio test -e native
 - two strings ringing: no invented notes
 - pitch drops after muting
 
+`test/test_gate` checks the automatic noise gate through `AudioAnalyzer`, with the XIAO's sample rate and noise level:
+
+- the gate starts closed and settles 2-8 dB above the noise peaks; noise gives no level and no attacks
+- louder noise (+6 dB): no level or attacks 3 s later; quieter noise (-12 dB): the gate follows within 2 s
+- a soft melody ~13 dB above the noise: every attack detected, the gate does not rise
+- a low E left to ring for 8 s, and a ringing power chord: the gate does not rise
+- with the automatic gate off, the manual gate is used
+
 GitHub Actions (`.github/workflows/build.yml`) runs these tests and builds the firmware for both boards on every push to `main`.
 
 ## Phase 2-4 test procedure (with the guitar)
 
-1. Keep the strings muted and press **Calibrate**. Wait for completion; the measured gate and full-scale settings are applied and saved. The level meter should stay empty and Pitch should show "–". You can still adjust the gate manually afterward.
+1. With **Automatic noise gate** on, keep the strings muted for a second: the level meter should stay empty and Pitch should show "–". (Or press **Calibrate** for a fixed gate: it measures the noise, applies and saves the gate and full scale, and switches the automatic gate off. You can still adjust the gate manually afterward.)
 2. Play softly, then hard. Soft playing should light a few LEDs (VU meter effect), hard playing most of them. Adjust full scale so your hardest playing just reaches the top.
 3. Pick single notes: the attack dot should flash once per pick. Let a note ring: no extra flashes. If picks are missed, lower the attack threshold; if a ringing note flashes, raise it.
 4. Fast picking on one string: one flash per pick.

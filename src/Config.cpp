@@ -52,6 +52,7 @@ void ConfigStore::setDefaults() {
     d.noteColors[i] = {(uint8_t)(pal[i] >> 16), (uint8_t)(pal[i] >> 8), (uint8_t)pal[i]};
   }
 
+  d.autoGate    = true;
   d.gateDb      = -45;
   d.fullDb      = -6;
   d.releaseMs   = 120;
@@ -111,6 +112,7 @@ String ConfigStore::toJson() {
   JsonArray nc = doc["noteColors"].to<JsonArray>();
   for (int i = 0; i < 12; i++) nc.add(toHex(s.noteColors[i]));
 
+  doc["autoGate"]  = s.autoGate;
   doc["gateDb"]    = s.gateDb;
   doc["fullDb"]    = s.fullDb;
   doc["releaseMs"] = s.releaseMs;
@@ -150,6 +152,7 @@ bool ConfigStore::fromJson(const String& body, String& err) {
     }
   }
 
+  if (!doc["autoGate"].isNull())  next.autoGate    = doc["autoGate"].as<bool>();
   if (!doc["gateDb"].isNull())    next.gateDb      = constrain(doc["gateDb"].as<int>(), -80, -10);
   if (!doc["fullDb"].isNull())    next.fullDb      = constrain(doc["fullDb"].as<int>(), -40, 0);
   if (!doc["releaseMs"].isNull()) next.releaseMs   = constrain(doc["releaseMs"].as<int>(), 20, 1000);

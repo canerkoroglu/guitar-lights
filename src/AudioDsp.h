@@ -17,6 +17,8 @@ namespace AudioDsp {
   struct Snapshot {
     float    level;           // 0..1 VU level
     float    db;              // envelope, dB re full scale
+    float    gateDb;          // noise gate in use (manual or automatic)
+    float    noiseDb;         // measured noise floor (NoiseFloor estimate)
     float    rise;            // last onset value (dB in 12 ms), for tuning
     uint32_t attacks;         // increments once per detected attack
     float    attackStrength;  // level at the last attack
