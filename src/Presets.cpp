@@ -6,6 +6,7 @@
 #define FIRE    R"(["#ff0000","#ff2200","#ff4800","#ff6a00","#ff8c00","#ffb200","#ffd400","#ffb200","#ff8c00","#ff6a00","#ff4800","#ff2200"])"
 #define ICE     R"(["#00ffff","#00d4ff","#00aaff","#007fff","#0055ff","#002aff","#0000ff","#002aff","#0055ff","#007fff","#00aaff","#00d4ff"])"
 #define NEON    R"(["#ff00ff","#00ffff","#aaff00","#ff0080","#00ff80","#ffff00","#8000ff","#00aaff","#ff5500","#ff00aa","#00ff00","#0055ff"])"
+#define SUNSET  R"(["#ff0000","#ff3300","#ff6600","#ff9900","#ff6633","#ff3366","#ff0066","#cc0099","#9900cc","#cc0099","#ff0066","#ff3333"])"
 
 namespace {
 
@@ -31,6 +32,15 @@ const Preset PRESETS[] = {
   {"Fireworks",     R"({"mode":17,"speed":50,"trail":40,"noteColors":)" NEON "}"},
   {"Rhythm",        R"({"mode":19,"speed":50,"trail":50,"noteColors":)" NEON "}"},
   {"Starry night",  R"({"mode":9,"speed":30,"trail":80,"staticColor":"#b0c8ff"})"},
+  {"Police",        R"({"mode":20,"speed":60,"trail":50})"},
+  {"Northern lights", R"({"mode":21,"speed":25,"trail":50})"},
+  {"Heartbeat",     R"({"mode":22,"speed":35,"trail":50,"staticColor":"#ff1030","noteColors":)" FIRE "}"},
+  {"Peak meter",    R"({"mode":23,"speed":40,"trail":50,"staticColor":"#00ff60","noteColors":)" RAINBOW "}"},
+  {"Explosion",     R"({"mode":24,"speed":80,"trail":40,"noteColors":)" NEON "}"},
+  {"Rain",          R"({"mode":25,"speed":45,"trail":70,"noteColors":)" ICE "}"},
+  {"Ice comet",     R"({"mode":18,"speed":70,"trail":65,"noteColors":)" ICE "}"},
+  {"Sunset",        R"({"mode":7,"speed":25,"trail":85,"noteColors":)" SUNSET "}"},
+  {"Lava lamp",     R"({"mode":12,"speed":12,"trail":50})"},
 };
 
 constexpr size_t COUNT = sizeof(PRESETS) / sizeof(PRESETS[0]);

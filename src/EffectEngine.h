@@ -25,8 +25,14 @@ private:
     CRGB  color;
     bool  active;
   };
+  struct Drop {
+    float pos, vel, k;   // k = brightness
+    CRGB  color;
+    bool  active;
+  };
   static constexpr int MAX_RIPPLES = 6;
   static constexpr int MAX_COMETS  = 4;
+  static constexpr int MAX_DROPS   = 6;
   static constexpr int MAX_LEDS    = 64;   // Fire heat buffer
 
   uint16_t idx(const Settings& s, int i) const;               // logical -> physical (reverse)
@@ -49,6 +55,11 @@ private:
   void renderSparkle(const Settings& s, const AudioFeatures& a);
   void renderComet(const Settings& s, const AudioFeatures& a, float dt);
   void renderStepChase(const Settings& s, const AudioFeatures& a, uint32_t now);
+  void renderPolice(const Settings& s, uint32_t now);
+  void renderPulse(const Settings& s, const AudioFeatures& a, uint32_t now);
+  void renderPeakHoldVu(const Settings& s, const AudioFeatures& a, uint32_t now, float dt);
+  void renderCenterBurst(const Settings& s, const AudioFeatures& a, float dt);
+  void renderNoteRain(const Settings& s, const AudioFeatures& a, float dt);
 
   CRGB*    leds_    = nullptr;
   uint16_t n_       = 0;
@@ -68,11 +79,21 @@ private:
   Comet    comets_[MAX_COMETS] = {};
   float    stepFrom_ = 0.0f, stepTarget_ = 0.0f;
   uint32_t stepStart_ = 0;
+  uint32_t pulseAt_ = 0;                  // Pulse: last beat
+  float    pulseK_  = 0.0f;
+  CRGB     pulseColor_ = CRGB::Black;
+  float    peak_ = 0.0f;                    // Peak hold VU: peak in lit LEDs
+  uint32_t peakHoldUntil_ = 0;
+  float    burstR_ = 0.0f, burstMax_ = 0.0f, burstK_ = 0.0f;   // Center burst
+  CRGB     burstColor_ = CRGB::Black;
+  bool     burstActive_ = false;
+  Drop     drops_[MAX_DROPS] = {};          // Note rain
+  float    rainAcc_ = 0.0f;
   float    tunerCents_ = 0.0f;
   int      tunerNote_  = -1;
   uint32_t tunerLastNow_ = 0;
 
   // Late note: pitch is confirmed a little after the attack that starts it.
-  int      youngestRipple_ = -1, youngestComet_ = -1, lastNote_ = -1;
+  int      youngestRipple_ = -1, youngestComet_ = -1, youngestDrop_ = -1, lastNote_ = -1;
   uint32_t attackAt_ = 0;
 };

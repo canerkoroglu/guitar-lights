@@ -21,6 +21,12 @@ static inline CRGB noteOrStatic(const Settings& s, const AudioFeatures& a) {
   return a.pitchValid ? noteColor(s, a) : toCRGB(s.staticColor);
 }
 
+// Aurora: greens, teals and violets with dark gaps, like the northern lights.
+static const TProgmemRGBPalette16 AuroraColors_p = {
+  0x00ff40, 0x00c060, 0x008070, 0x003040, 0x000000, 0x2000a0, 0x6000c0, 0x9000a0,
+  0x300060, 0x000000, 0x004030, 0x00a050, 0x00ff80, 0x40ffa0, 0x00c070, 0x006030
+};
+
 // Trail 1..100 -> per-frame fade amount (long trail = gentle fade).
 static inline uint8_t trailFade(const Settings& s) {
   return (uint8_t)map(s.trail, 1, 100, 90, 3);
@@ -53,7 +59,10 @@ void EffectEngine::recolorRecent(const Settings& s, const AudioFeatures& a) {
     ripples_[youngestRipple_].center = pitchPos(s, a.midiNote);
   }
   if (youngestComet_ >= 0 && comets_[youngestComet_].active) comets_[youngestComet_].color = c;
+  if (youngestDrop_ >= 0 && drops_[youngestDrop_].active) drops_[youngestDrop_].color = c;
   flashColor_ = blend(CRGB(CRGB::White), c, 64);
+  burstColor_ = c;
+  pulseColor_ = c;
 }
 
 // VU bar: lit LED count follows level; green at the start -> red at the end.
@@ -134,6 +143,12 @@ void EffectEngine::render(const Settings& s, uint32_t now, const AudioFeatures& 
     case MODE_SPARKLE:         renderSparkle(s, a);                      break;
     case MODE_COMET:           renderComet(s, a, dt);                    break;
     case MODE_STEP_CHASE:      renderStepChase(s, a, now);               break;
+    case MODE_POLICE:          renderPolice(s, now);                     break;
+    case MODE_AURORA:          renderPalette(s, AuroraColors_p, now, dt); break;
+    case MODE_PULSE:           renderPulse(s, a, now);                   break;
+    case MODE_PEAK_HOLD_VU:    renderPeakHoldVu(s, a, now, dt);          break;
+    case MODE_CENTER_BURST:    renderCenterBurst(s, a, dt);              break;
+    case MODE_NOTE_RAIN:       renderNoteRain(s, a, dt);                 break;
 
     default:
       fill_solid(leds_, n_, CRGB::Black);
@@ -445,5 +460,137 @@ void EffectEngine::renderStepChase(const Settings& s, const AudioFeatures& a, ui
     const float w = k == 0 ? 1.0f - frac : (k == BLOCK ? frac : 1.0f);
     const int   i = ((base + k) % n_ + n_) % n_;
     leds_[idx(s, i)] |= scaled(c, w);
+  }
+}
+
+// Police: the two halves of the strip flash red and blue in turn, two quick
+// flashes per side. Speed = flash rate (one red + blue cycle 1.6-0.4 s).
+void EffectEngine::renderPolice(const Settings& s, uint32_t now) {
+  const uint32_t period  = 1600 - s.speed * 12;          // ms
+  const uint32_t half    = period / 2;
+  const uint32_t t       = now % period;
+  const bool     redTurn = t < half;
+  const uint32_t u       = (t % half) * 100 / half;      // 0..99 within one side's turn
+  const bool     on      = u < 18 || (u >= 30 && u < 48);   // double flash
+  const uint16_t mid     = n_ / 2;
+  for (uint16_t i = 0; i < n_; i++) {
+    const bool left = i < mid;
+    leds_[idx(s, i)] = (on && left == redTurn) ? (left ? CRGB(255, 0, 0) : CRGB(0, 40, 255))
+                                               : CRGB(CRGB::Black);
+  }
+}
+
+// Pulse: each pick makes the whole strip beat like a heart, a strong pulse
+// and a softer second one 180 ms later, in the note color. With nothing
+// played for 2 s it keeps a slow, dim heartbeat in the static color.
+// Speed = idle heart rate (40-120 BPM), Trail = how long each beat glows.
+void EffectEngine::renderPulse(const Settings& s, const AudioFeatures& a, uint32_t now) {
+  static constexpr uint32_t DUB_MS  = 180;
+  static constexpr uint32_t IDLE_MS = 2000;
+
+  if (a.attackDetected) {
+    pulseAt_    = now;
+    pulseK_     = fmaxf(0.35f, a.attackStrength);
+    pulseColor_ = noteOrStatic(s, a);
+  } else if (a.level <= 0.0f && now - attackAt_ >= IDLE_MS &&
+             now - pulseAt_ >= 60000u / (40u + s.speed * 8u / 10u)) {
+    pulseAt_    = now;
+    pulseK_     = 0.3f;
+    pulseColor_ = toCRGB(s.staticColor);
+  }
+
+  const float tau = 40.0f + s.trail * 2.0f;              // ms, 42-240
+  const float age = (float)(now - pulseAt_);
+  float env = expf(-age / tau);
+  if (age >= DUB_MS) env += 0.6f * expf(-(age - DUB_MS) / tau);
+  fill_solid(leds_, n_, scaled(pulseColor_, pulseK_ * fminf(env, 1.0f)));
+}
+
+// Peak hold VU: a level bar in the note color (static color with no note),
+// brighter toward its tip, and a white dot that holds the recent peak for
+// 0.6 s, then falls back. Speed = how fast the peak dot falls.
+void EffectEngine::renderPeakHoldVu(const Settings& s, const AudioFeatures& a, uint32_t now, float dt) {
+  static constexpr uint32_t HOLD_MS = 600;
+  const float top = constrain(a.level, 0.0f, 1.0f) * n_;   // lit LEDs, fractional
+  if (top >= peak_) {
+    peak_          = top;
+    peakHoldUntil_ = now + HOLD_MS;
+  } else if ((int32_t)(now - peakHoldUntil_) >= 0) {
+    peak_ = fmaxf(top, peak_ - dt * (2.0f + s.speed * 0.3f));   // LEDs/s
+  }
+
+  const CRGB c = noteOrStatic(s, a);
+  for (uint16_t i = 0; i < n_; i++) {
+    const float edge = constrain(top - i, 0.0f, 1.0f);           // soft tip
+    const float ramp = fminf(1.0f, 0.3f + 0.7f * (i + 1) / fmaxf(top, 1.0f));
+    leds_[idx(s, i)] = scaled(c, edge * ramp);
+  }
+  if (peak_ > 0.5f) leds_[idx(s, min((int)ceilf(peak_) - 1, n_ - 1))] = CRGB::White;
+}
+
+// Center burst: each pick bursts out from the middle of the strip, a filled
+// glow growing toward both ends (further for harder picks), whiter at the
+// core and in the note color at the edge, leaving an afterglow.
+// Speed = how fast it grows, Trail = afterglow.
+void EffectEngine::renderCenterBurst(const Settings& s, const AudioFeatures& a, float dt) {
+  fadeToBlackBy(leds_, n_, trailFade(s));
+  const float center = (n_ - 1) / 2.0f;
+  if (a.attackDetected) {
+    burstK_      = fmaxf(0.3f, a.attackStrength);
+    burstR_      = 0.0f;
+    burstMax_    = (center + 1.0f) * (0.4f + 0.6f * burstK_);
+    burstColor_  = noteOrStatic(s, a);
+    burstActive_ = true;
+  }
+  if (!burstActive_) return;
+
+  burstR_ += dt * (10.0f + s.speed * 0.5f);              // LEDs/s
+  if (burstR_ >= burstMax_) { burstR_ = burstMax_; burstActive_ = false; }
+  for (uint16_t i = 0; i < n_; i++) {                    // symmetric: no idx() needed
+    const float d = fabsf(i - center);
+    const float w = constrain(burstR_ + 0.5f - d, 0.0f, 1.0f);   // soft edge
+    if (w <= 0.0f) continue;
+    const uint8_t white = (uint8_t)(160.0f * fmaxf(0.0f, 1.0f - d / fmaxf(burstR_, 1.0f)));
+    leds_[i] |= scaled(blend(burstColor_, CRGB(CRGB::White), white), w * (0.5f + 0.5f * burstK_));
+  }
+}
+
+// Note rain: each pick drops a raindrop in the note color from the far end
+// of the strip; it falls toward LED 0, speeding up, and splashes there. A
+// ringing note adds smaller drops (up to ~3 per second at full level).
+// Speed = gravity, Trail = tail.
+void EffectEngine::renderNoteRain(const Settings& s, const AudioFeatures& a, float dt) {
+  fadeToBlackBy(leds_, n_, trailFade(s));
+
+  auto spawn = [&](float k) {
+    int slot = 0;   // free slot, otherwise the lowest drop (about to splash)
+    for (int d = 0; d < MAX_DROPS; d++) {
+      if (!drops_[d].active) { slot = d; break; }
+      if (drops_[d].pos < drops_[slot].pos) slot = d;
+    }
+    drops_[slot] = {(float)(n_ - 1), 0.0f, k, noteOrStatic(s, a), true};
+    return slot;
+  };
+  if (a.attackDetected) youngestDrop_ = spawn(fmaxf(0.4f, a.attackStrength));
+  if (a.level > 0.0f) {
+    rainAcc_ += dt * a.level * 3.0f;
+    if (rainAcc_ >= 1.0f) { rainAcc_ -= 1.0f; spawn(0.25f + 0.25f * a.level); }
+  } else {
+    rainAcc_ = 0.0f;
+  }
+
+  const float g = 20.0f + s.speed * 1.2f;                // LEDs/s^2
+  for (Drop& d : drops_) {
+    if (!d.active) continue;
+    d.vel += g * dt;
+    d.pos -= d.vel * dt;
+    const CRGB c = scaled(d.color, d.k);
+    if (d.pos <= 0.0f) {                                 // splash at LED 0
+      leds_[idx(s, 0)] |= c;
+      if (n_ > 1) leds_[idx(s, 1)] |= scaled(c, 0.5f);
+      d.active = false;
+      continue;
+    }
+    dotAt(s, d.pos, c);
   }
 }

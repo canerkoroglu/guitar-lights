@@ -41,7 +41,9 @@ namespace {
 constexpr uint32_t       RAW_RATE  = AudioInput::SAMPLE_RATE * 2;   // pairs are averaged
 constexpr size_t         DMA_LEN   = 512;              // raw samples per read (16 ms)
 constexpr uint32_t       WINDOW_US = 250000;           // statistics window
-constexpr uint32_t       READ_TIMEOUT_MS = 500;
+// Data arrives every 8 ms (S3) or 16 ms (ESP32 I2S). Three failed reads in a
+// row restart the ADC, so a stalled DMA costs ~0.3 s of audio.
+constexpr uint32_t       READ_TIMEOUT_MS = 100;
 constexpr uint8_t        RECOVERY_ERRORS = 3;
 constexpr uint16_t       ADC_RAIL_MARGIN = 8;
 constexpr float          DC_POLE   = 0.995f;           // DC blocker, ~13 Hz corner at 16 kHz
@@ -55,6 +57,10 @@ size_t            ringPos = 0;
 uint16_t          rawLo = 0, rawHi = 4095;
 uint16_t          biasRaw = 0;
 float             fullScaleLsb = 1.0f;
+SemaphoreHandle_t startedSem   = nullptr;   // audio task -> begin(): ADC start result
+bool              startOk      = false;
+volatile bool     restartRequested = false;
+uint32_t          restarts     = 0;
 
 float rawToV(int raw) {
   return esp_adc_cal_raw_to_voltage((uint32_t)constrain(raw, 0, 4095), &cal) / 1000.0f;
@@ -189,6 +195,13 @@ void audioTask(void*) {
   static uint16_t block[DMA_LEN / 2];
   static float    ac[DMA_LEN / 2];
 
+  // This task owns the ADC. The IDF's ADC lock is a mutex taken when the ADC
+  // starts and given back when it stops, so start and stop must run in the
+  // same task: stopping from here an ADC that setup() started asserts.
+  startOk = startAdc();
+  xSemaphoreGive(startedSem);
+  if (!startOk) { vTaskDelete(nullptr); return; }
+
   float    dcX = 0.0f, dcY = 0.0f;
   bool     primed = false, above = false;
   uint32_t n = 0, clipped = 0, outOfRange = 0, crossings = 0;
@@ -201,22 +214,30 @@ void audioTask(void*) {
   // loop takes at most READ_TIMEOUT_MS plus an ADC restart, well under it.
   esp_task_wdt_add(nullptr);
 
+  auto recover = [&]() {
+    const bool recovered = restartAdc();
+    restarts++;
+    consecutiveErrors = 0;
+    if (!recovered) vTaskDelay(pdMS_TO_TICKS(250));
+    dcX = dcY = 0.0f;
+    primed = above = false;
+    n = clipped = outOfRange = crossings = 0;
+    mn = 4095;
+    mx = 0;
+    sum = sumSq = 0.0;
+    winStart = micros();
+  };
+
   for (;;) {
     esp_task_wdt_reset();
+    if (restartRequested) {
+      restartRequested = false;
+      recover();
+      continue;
+    }
     size_t count = 0;
     if (!readBlock(block, count)) {
-      if (++consecutiveErrors >= RECOVERY_ERRORS) {
-        const bool recovered = restartAdc();
-        consecutiveErrors = 0;
-        if (!recovered) vTaskDelay(pdMS_TO_TICKS(250));
-        dcX = dcY = 0.0f;
-        primed = above = false;
-        n = clipped = outOfRange = crossings = 0;
-        mn = 4095;
-        mx = 0;
-        sum = sumSq = 0.0;
-        winStart = micros();
-      }
+      if (++consecutiveErrors >= RECOVERY_ERRORS) recover();
       continue;
     }
     consecutiveErrors = 0;
@@ -278,6 +299,7 @@ void audioTask(void*) {
       s.rawLo       = rawLo;
       s.rawHi       = rawHi;
       s.updatedAtMs = millis();
+      s.restarts    = restarts;
 
       portENTER_CRITICAL(&mux);
       published = s;
@@ -295,8 +317,6 @@ void audioTask(void*) {
 }  // namespace
 
 bool AudioInput::begin() {
-  if (!startAdc()) return false;
-
   esp_adc_cal_characterize(ADC_UNIT_1, ADC_ATTEN_DB_11, ADC_WIDTH_BIT_12, 1100, &cal);
   // Raw limits of the range Espressif specifies as accurate at 11 dB.
   while (rawLo < 4095 && rawToV(rawLo) < ACCURATE_LO_V) rawLo++;
@@ -309,12 +329,15 @@ bool AudioInput::begin() {
   fullScaleLsb = (float)(rawHi - biasRaw);
   AudioDsp::begin(ACTUAL_RATE, fullScaleLsb);   // clean swing above bias
 
-  if (xTaskCreatePinnedToCore(audioTask, "audio", 4096, nullptr, 3, nullptr, 1) != pdPASS) {
-    stopAdc();
-    return false;
-  }
-  return true;
+  // The task starts the ADC itself (see audioTask) and reports back.
+  startedSem = xSemaphoreCreateBinary();
+  if (!startedSem) return false;
+  if (xTaskCreatePinnedToCore(audioTask, "audio", 4096, nullptr, 3, nullptr, 1) != pdPASS) return false;
+  if (xSemaphoreTake(startedSem, pdMS_TO_TICKS(2000)) != pdTRUE) return false;
+  return startOk;
 }
+
+void AudioInput::requestRestart() { restartRequested = true; }
 
 AudioInput::Stats AudioInput::stats() {
   portENTER_CRITICAL(&mux);

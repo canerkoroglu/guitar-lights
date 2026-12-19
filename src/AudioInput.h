@@ -53,9 +53,11 @@ namespace AudioInput {
     float    zeroCrossHz;   // upward zero crossings per second (signal diagnostic, not pitch)
     uint16_t rawLo, rawHi;  // raw limits of the accurate range (ACCURATE_LO_V..HI_V)
     uint32_t updatedAtMs;   // time of the latest published sample window
+    uint32_t restarts;      // ADC restarts since boot (after read failures, or requested)
   };
 
   bool   begin();
+  void   requestRestart();                  // diagnostic: restart the ADC as after read failures
   Stats  stats();                           // latest 250 ms window, thread-safe copy
   size_t scope(uint16_t* out, size_t n);    // most recent raw samples, oldest first
 }

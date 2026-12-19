@@ -35,6 +35,12 @@ enum EffectMode : uint8_t {
   MODE_SPARKLE,        // 17 moving
   MODE_COMET,          // 18 moving
   MODE_STEP_CHASE,     // 19 moving (readme "rhythm response")
+  MODE_POLICE,         // 20 ambient
+  MODE_AURORA,         // 21 ambient
+  MODE_PULSE,          // 22 whole strip
+  MODE_PEAK_HOLD_VU,   // 23 whole strip
+  MODE_CENTER_BURST,   // 24 moving
+  MODE_NOTE_RAIN,      // 25 moving
   MODE_COUNT
 };
 

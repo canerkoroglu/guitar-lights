@@ -23,6 +23,9 @@
  *   scope   print the latest 512 raw ADC samples (blocks loop ~0.2 s)
  *   pull up|down|off  weak pull on the guitar input pin, to test the ADC
  *                     with nothing connected (XIAO; GPIO34 has no pulls)
+ *   adcrestart  restart the guitar input ADC, as after read failures
+ *   hit [N] synthetic pick on MIDI note N (default 52 = E3), ringing for
+ *           1 s: tries the audio effects without a guitar
  *   wdtest  stall loop() to test the watchdog: the chip restarts after
  *           WDT_TIMEOUT_S and the next boot reports reset reason task_wdt
  *
@@ -79,6 +82,13 @@ static constexpr uint32_t HEARTBEAT_MS = 5000;
 // block: the web server waits up to 5 s for a slow client.
 static constexpr uint32_t WDT_TIMEOUT_S = 8;
 
+// Serial "hit": a synthetic pick that rings for FAKE_HIT_MS, mixed into the
+// audio features, so audio effects can be tried without playing.
+static constexpr uint32_t FAKE_HIT_MS = 1000;
+static uint32_t fakeHitAt      = 0;
+static int      fakeHitNote    = -1;
+static bool     fakeHitPending = false;
+
 // Sized for the longest strip; Settings::ledCount says how many are fitted.
 // FastLED always sends the whole buffer and LEDs past ledCount stay black.
 CRGB         leds[MAX_LED_COUNT];
@@ -88,10 +98,10 @@ uint8_t      activeLeds = 0;   // ledCount the engine was started with
 static void printAdc() {
   const AudioInput::Stats a = AudioInput::stats();
   Serial.printf("adc running=%d rate=%.0f dc=%.3f min=%.3f max=%.3f p2p=%.3f rms=%.4f rmsDb=%.1f "
-                "rail=%u outOfRange=%u zc=%.1f lo=%u hi=%u\n",
+                "rail=%u outOfRange=%u zc=%.1f lo=%u hi=%u restarts=%u\n",
                 a.running, a.sampleRate, a.dcV, a.minV, a.maxV, a.p2pV, a.rmsV,
                 a.rmsDb, (unsigned)a.clipped, (unsigned)a.outOfRange,
-                a.zeroCrossHz, a.rawLo, a.rawHi);
+                a.zeroCrossHz, a.rawLo, a.rawHi, (unsigned)a.restarts);
 }
 
 static void handleSerial() {
@@ -150,12 +160,20 @@ static void handleSerial() {
       if (r == ESP_OK && mode == "down") r = gpio_pulldown_en(pin);
       if (r == ESP_OK) Serial.printf("pull %s\n", mode == "up" || mode == "down" ? mode.c_str() : "off");
       else             Serial.println(F("error this pin has no internal pull resistors"));
+    } else if (line == "adcrestart") {
+      AudioInput::requestRestart();
+      Serial.println(F("adc restart requested"));
+    } else if (line == "hit" || line.startsWith("hit ")) {
+      fakeHitNote    = line.length() > 4 ? constrain((int)line.substring(4).toInt(), 24, 108) : 52;
+      fakeHitAt      = millis();
+      fakeHitPending = true;
+      Serial.printf("hit midi %d\n", fakeHitNote);
     } else if (line == "wdtest") {
       Serial.printf("stalling loop(); the watchdog restarts the chip in %u s\n", (unsigned)WDT_TIMEOUT_S);
       Serial.flush();
       for (;;) delay(1000);   // delay() yields, so only the watchdog notices
     } else if (line.length()) {
-      Serial.println(F("commands: {json} | cfg | presets | preset N | leds | feat | adc | scope | pull up|down|off | wdtest"));
+      Serial.println(F("commands: {json} | cfg | presets | preset N | leds | feat | adc | scope | pull up|down|off | adcrestart | hit [N] | wdtest"));
     }
     line = "";
   }
@@ -257,6 +275,20 @@ void loop() {
     audio.pitchVelocity  = d.velocity;
     seenAttacks = d.attacks;
 
+    if (fakeHitNote >= 0 && now - fakeHitAt < FAKE_HIT_MS) {
+      if (fakeHitPending) {
+        audio.attackDetected = true;
+        audio.attackStrength = 0.9f;
+        fakeHitPending = false;
+      }
+      audio.level         = fmaxf(audio.level, 0.9f * (1.0f - (now - fakeHitAt) / (float)FAKE_HIT_MS));
+      audio.pitchValid    = true;
+      audio.midiNote      = fakeHitNote;
+      audio.note          = fakeHitNote;
+      audio.cents         = 0.0f;
+      audio.pitchVelocity = 0.0f;
+    }
+
     const bool tunerActive = TunerMode::active();
     if (tunerActive) engine.renderTuner(s, now, audio);
     else             engine.render(s, now, audio);
@@ -269,9 +301,9 @@ void loop() {
   if (now - lastBeat >= HEARTBEAT_MS) {
     lastBeat = now;
     const AudioInput::Stats a = AudioInput::stats();
-    Serial.printf("[hb] up=%lus rst=%s clients=%d heap=%u | adc running=%d %.0fHz dc=%.2fV p2p=%.3fV rail=%u oor=%u | dsp %.1f%%\n",
+    Serial.printf("[hb] up=%lus rst=%s clients=%d heap=%u | adc running=%d %.0fHz dc=%.2fV p2p=%.3fV rail=%u oor=%u restarts=%u | dsp %.1f%%\n",
                   now / 1000UL, ResetReason::key(), WiFi.softAPgetStationNum(), ESP.getFreeHeap(),
                   a.running, a.sampleRate, a.dcV, a.p2pV,
-                  (unsigned)a.clipped, (unsigned)a.outOfRange, AudioDsp::snapshot().cpu);
+                  (unsigned)a.clipped, (unsigned)a.outOfRange, (unsigned)a.restarts, AudioDsp::snapshot().cpu);
   }
 }

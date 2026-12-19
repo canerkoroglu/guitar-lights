@@ -900,12 +900,16 @@ Effects (the number is what saved settings store; new effects are only ever appe
 | 10 | Ambient | Scanner | One smooth dot in the static color bounces end to end with a fading tail. Speed = sweep rate, Trail = tail |
 | 11 | Ambient | Ocean | FastLED ocean palette drifting along the strip with a slow shimmer. Speed = drift |
 | 12 | Ambient | Lava | FastLED lava palette drifting along the strip with a slow shimmer. Speed = drift |
+| 20 | Ambient | Police lights | The two halves of the strip flash red and blue in turn, two quick flashes per side. Speed = flash rate (one red + blue cycle 1.6-0.4 s) |
+| 21 | Ambient | Northern lights | Green, teal and violet palette with dark gaps drifting along the strip with a slow shimmer. Speed = drift |
 | 3 | Whole strip | VU meter | Lit LED count follows level (readme Effect 1) |
 | 4 | Whole strip | Pitch color | All LEDs take the current note's color (readme Effect 3) |
 | 15 | Whole strip | Center VU | Level bar grows from the middle to both ends, soft edge, green centre to red ends |
 | 13 | Whole strip | Peak flash | VU meter plus a mostly white flash (slightly tinted by the note) on each attack, strength max(0.35, attack strength), fading in ~120 ms (readme Effect 2) |
 | 14 | Whole strip | Sustain | Whole strip in the note color: full on a pick, follows the level while the note rings, then fades. Trail = fade time (~0.1-2 s) (readme Effect 7) |
 | 16 | Whole strip | Fire | Fire2012-style flames rising from LED 0. Sparking grows with level, attacks add heat at the base, embers when silent. Trail = flame height |
+| 22 | Whole strip | Pulse | Each pick makes the whole strip beat like a heart in the note color: a strong pulse and a softer one 180 ms later. After 2 s with no attack and the level at 0 it keeps a slow, dim heartbeat in the static color. Speed = idle heart rate (40-120 BPM), Trail = how long each beat glows |
+| 23 | Whole strip | Peak hold VU | Level bar in the note color (static color with no note), brighter toward its tip, with a white dot that holds the peak for 0.6 s and then falls back. Speed = how fast the peak dot falls |
 | 5 | Moving | Pitch position | Dot at the note's place between lowest and highest note, with a trail (readme Effect 4) |
 | 6 | Moving | Pitch direction | Bands travel up while pitch rises, down while it falls, still on a steady note (readme Effect 5) |
 | 7 | Moving | Note flow | Each note's color enters at one end and scrolls along the strip |
@@ -913,10 +917,13 @@ Effects (the number is what saved settings store; new effects are only ever appe
 | 17 | Moving | Sparkle | Each attack lights 2-10 random LEDs (more for harder picks) in the note color blended toward white; a ringing note adds occasional dimmer sparks. Trail = fade |
 | 18 | Moving | Comet | Each attack launches a comet from LED 0 in the note color, up to 4 at once. Speed x pick strength = comet speed, Trail = tail |
 | 19 | Moving | Step chase | Each attack moves a 4-LED block one block along the strip with a ~60 ms glide, wrapping around. Brightness follows the level, Trail = fade (readme "rhythm response") |
+| 24 | Moving | Center burst | Each attack bursts out from the middle toward both ends (further for harder picks), whiter at the core and in the note color at the edge, leaving an afterglow. Speed = growth rate, Trail = afterglow |
+| 25 | Moving | Note rain | Each attack drops a raindrop in the note color from the far end; it falls toward LED 0 under gravity and splashes there. A ringing note adds smaller drops (up to ~3/s). Speed = gravity, Trail = tail |
 
 Notes:
 
-- Effects that color by note use the **static color** while no pitch is known. Peak flash uses white. Sustain keeps the last note color through its fade.
+- Effects that color by note use the **static color** while no pitch is known. Peak flash uses white. Sustain keeps the last note color through its fade. Police lights always use red and blue.
+- To try audio effects without a guitar, send `hit` (or `hit N` for MIDI note N) over USB serial: it acts like a hard pick on that note, ringing for 1 s.
 - Everything with a direction respects **Reverse**.
 - The page dims the Speed, Trail and Static color rows when the selected effect does not use them.
 - Pitch direction caps band speed so a note jump does not alias into backwards motion, and ignores pitch changes under 1.5 semitones/s so vibrato does not read as movement.
@@ -943,6 +950,15 @@ A preset is a one-tap look. It sets only the **effect, speed, trail, static colo
 | 12 | Fireworks | Sparkle | 50 | 40 | Neon |
 | 13 | Rhythm | Step chase | 50 | 50 | Neon |
 | 14 | Starry night | Twinkle | 30 | 80 | static #b0c8ff |
+| 15 | Police | Police lights | 60 | 50 | - |
+| 16 | Northern lights | Northern lights | 25 | 50 | - |
+| 17 | Heartbeat | Pulse | 35 | 50 | Fire, static #ff1030 |
+| 18 | Peak meter | Peak hold VU | 40 | 50 | Rainbow, static #00ff60 |
+| 19 | Explosion | Center burst | 80 | 40 | Neon |
+| 20 | Rain | Note rain | 45 | 70 | Ice |
+| 21 | Ice comet | Comet | 70 | 65 | Ice |
+| 22 | Sunset | Note flow | 25 | 85 | Sunset |
+| 23 | Lava lamp | Lava | 12 | 50 | - |
 
 Note color sets (C to B):
 
@@ -951,6 +967,7 @@ Rainbow  ff0000 ff7f00 ffff00 7fff00 00ff00 00ff7f 00ffff 007fff 0000ff 7f00ff f
 Fire     ff0000 ff2200 ff4800 ff6a00 ff8c00 ffb200 ffd400 ffb200 ff8c00 ff6a00 ff4800 ff2200
 Ice      00ffff 00d4ff 00aaff 007fff 0055ff 002aff 0000ff 002aff 0055ff 007fff 00aaff 00d4ff
 Neon     ff00ff 00ffff aaff00 ff0080 00ff80 ffff00 8000ff 00aaff ff5500 ff00aa 00ff00 0055ff
+Sunset   ff0000 ff3300 ff6600 ff9900 ff6633 ff3366 ff0066 cc0099 9900cc cc0099 ff0066 ff3333
 ```
 
 The preset table lives in firmware (`src/Presets.cpp`, name + partial settings JSON) and is applied through the same settings merge and 2-second deferred save as the web page, so the Phase 8 mode button can cycle presets without a phone. On the page, the **Presets** card sits right below the live preview: tapping a preset applies it, refreshes every control and shows "Preset: name".
@@ -991,6 +1008,9 @@ adc      guitar input statistics
 scope    latest 512 raw ADC samples
 pull up|down|off  weak internal pull on the input pin, to test the ADC with nothing
          connected: up reads ~3.15 V on the XIAO, down 0 V (GPIO34 has no pulls)
+adcrestart  restart the guitar input ADC from the audio task, as after read failures
+hit [N]  synthetic hard pick on MIDI note N (default 52 = E3), ringing for 1 s,
+         to try audio effects without a guitar
 wdtest   stall loop() to test the watchdog: the board restarts after 8 s and the
          next boot reports reset reason task_wdt
 ```
@@ -998,7 +1018,8 @@ wdtest   stall loop() to test the watchdog: the board restarts after 8 s and the
 Firmware notes:
 
 - The PlatformIO platform is pinned to `espressif32@6.5.0` (Arduino-ESP32 2.0.14, IDF 4.4). Later platforms move to Arduino-ESP32 3.x / IDF 5, where the legacy ADC, I2S-ADC and `esp_adc_cal` drivers that `AudioInput.cpp` uses are deprecated and clash with the new drivers. Update the platform only together with a port of `AudioInput.cpp`. ArduinoJson is pinned to 7.4.3.
-- Task watchdog: `loop()` and the audio task are watched with an 8 s period (longer than the web server's worst-case 5 s wait for a slow client). If either stops running, the board restarts and reports reset reason `task_wdt`. The core feeds the watchdog before each `loop()` call; the audio task feeds it once per DMA read (at most 500 ms plus an ADC restart).
+- Task watchdog: `loop()` and the audio task are watched with an 8 s period (longer than the web server's worst-case 5 s wait for a slow client). If either stops running, the board restarts and reports reset reason `task_wdt`. The core feeds the watchdog before each `loop()` call; the audio task feeds it once per DMA read (at most 100 ms plus an ADC restart).
+- The audio task owns the ADC: it starts the ADC itself and is the only task that stops or restarts it. The IDF's ADC lock is a mutex taken on start and given back on stop, so stopping from the audio task an ADC that `setup()` started failed an assertion and rebooted the board (seen on the XIAO as reset reason `panic` in `adc_digi_stop`). Both boards: a DMA read has a 100 ms timeout; after three consecutive failures the task restarts the ADC (~0.3 s without audio) and counts it. The count is in the `adc` command, the heartbeat (`restarts=`) and the Guitar input panel (**ADC restarts**). What made the XIAO's ADC stop delivering data that one time is not known: 60 settings saves in a row did not reproduce it.
 - FastLED is pinned to 3.7.8. FastLED 3.10.x does not detect the ESP32 RMT driver on Arduino-ESP32 core 2.0.x and falls back to a blocking bit-bang driver that flickers with Wi-Fi active.
 - Partitions: the XIAO uses the board's `default_8MB.csv` (two 3.2 MB app slots, room for OTA); the DevKit uses `huge_app.csv` (3 MB app, no OTA).
 - On the XIAO ESP32S3, guitar input uses the ADC digital controller with DMA (the S3 has no I2S ADC mode), so sample timing is set by hardware. Measured on the XIAO:
@@ -1015,7 +1036,7 @@ Firmware notes:
   - Data is not inverted.
   - The true output rate is ~15.94 kHz (32000 × 255/256 ÷ 2). DSP must use the measured `sampleRate`, not the nominal 16 kHz.
   - Changing the I2S ADC channel at runtime hangs the driver. The channel is fixed at boot.
-  - A DMA read has a 500 ms timeout. After three consecutive read failures the task reinstalls I2S/ADC and resets its DC filter state. If reinstallation fails, it waits 250 ms before retrying. The input is reported as not running when no fresh 250 ms statistics window has arrived for 750 ms.
+  - A DMA read has a 100 ms timeout. After three consecutive read failures the task reinstalls I2S/ADC and resets its DC filter state. If reinstallation fails, it waits 250 ms before retrying. The input is reported as not running when no fresh 250 ms statistics window has arrived for 750 ms.
   - Rail counts and accurate-range counts are separate. The 11 dB accurate-range limits are derived from the chip's ADC calibration; only samples near raw codes 0 and 4095 count as ADC-rail events.
   - Noise-floor calibration uses the maximum RMS dB across eight 250 ms windows, adds a 10 dB margin for the noise gate, and adjusts full scale if needed to preserve at least a 6 dB gate-to-full-scale range.
 
