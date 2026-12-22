@@ -35,6 +35,7 @@ void ConfigStore::setDefaults() {
   d.ledCount    = MAX_LED_COUNT;
   d.power       = true;
   d.brightness  = 64;
+  d.ledMaxMa    = 500;           // leaves room for the ESP32 on a 1 A supply
   d.mode        = MODE_VU;       // audio-reactive default for the guitar input
   d.speed       = 50;
   d.trail       = 50;
@@ -101,6 +102,7 @@ String ConfigStore::toJson() {
   doc["ledCount"]    = s.ledCount;
   doc["power"]       = s.power;
   doc["brightness"]  = s.brightness;
+  doc["ledMaxMa"]    = s.ledMaxMa;
   doc["mode"]        = s.mode;
   doc["speed"]       = s.speed;
   doc["trail"]       = s.trail;
@@ -135,6 +137,7 @@ bool ConfigStore::fromJson(const String& body, String& err) {
   if (!doc["ledCount"].isNull())    next.ledCount   = constrain(doc["ledCount"].as<int>(), 1, (int)MAX_LED_COUNT);
   if (!doc["power"].isNull())       next.power      = doc["power"].as<bool>();
   if (!doc["brightness"].isNull())  next.brightness = constrain(doc["brightness"].as<int>(), 0, 255);
+  if (!doc["ledMaxMa"].isNull())    next.ledMaxMa   = constrain(doc["ledMaxMa"].as<int>(), (int)LED_MA_MIN, (int)LED_MA_MAX);
   if (!doc["mode"].isNull())        next.mode       = constrain(doc["mode"].as<int>(), 0, (int)MODE_COUNT - 1);
   if (!doc["speed"].isNull())       next.speed      = constrain(doc["speed"].as<int>(), 1, 100);
   if (!doc["trail"].isNull())       next.trail      = constrain(doc["trail"].as<int>(), 1, 100);

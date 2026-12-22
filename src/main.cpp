@@ -285,6 +285,9 @@ void loop() {
     if (tunerActive) engine.renderTuner(s, now, audio);
     else             engine.render(s, now, audio);
     fill_solid(leds + activeLeds, MAX_LED_COUNT - activeLeds, CRGB::Black);
+    // FastLED estimates each frame's current and lowers the brightness of
+    // frames that would exceed the limit, the tuner's included.
+    FastLED.setMaxPowerInVoltsAndMilliamps(5, s.ledMaxMa);
     FastLED.setBrightness(tunerActive ? max(s.brightness, (uint8_t)32)
                                       : (s.power ? s.brightness : 0));
     FastLED.show();

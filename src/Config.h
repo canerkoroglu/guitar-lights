@@ -50,10 +50,16 @@ struct RGBColor { uint8_t r, g, b; };
 // the web page offers 8, 10 and 16.
 constexpr uint8_t MAX_LED_COUNT = 16;
 
+// Range of Settings::ledMaxMa. 16 LEDs at full white are ~710 mA in FastLED's
+// estimate, so the top of the range never limits.
+constexpr uint16_t LED_MA_MIN = 100;
+constexpr uint16_t LED_MA_MAX = 1000;
+
 struct Settings {
   uint8_t  ledCount;           // LEDs on the strip, 1..MAX_LED_COUNT
   bool     power;              // master on/off
   uint8_t  brightness;         // 0..255
+  uint16_t ledMaxMa;           // LED supply limit (estimated mA at 5 V); dims frames that would exceed it
   uint8_t  mode;               // EffectMode
   uint8_t  speed;              // 1..100 animation / movement speed
   uint8_t  trail;              // 1..100 trail length for moving effects

@@ -887,9 +887,16 @@ Password      : guitarled
 URL           : http://192.168.4.1/   (or http://guitar.local/ on macOS/iOS)
 ```
 
-The page shows a live preview of the LEDs and controls power, brightness, **LED count**, effect, speed, trail length, static color, a **note → color** table (12 pitch classes, C to B, any octave), and the **pitch → position** range (lowest/highest note on the strip, plus a reverse switch for how the strip is mounted). Mappings are per single note, not per chord, because chord recognition is out of scope.
+The page shows a live preview of the LEDs and controls power, brightness, **current limit**, **LED count**, effect, speed, trail length, static color, a **note → color** table (12 pitch classes, C to B, any octave), and the **pitch → position** range (lowest/highest note on the strip, plus a reverse switch for how the strip is mounted). Mappings are per single note, not per chord, because chord recognition is out of scope.
 
-**LED count** (8, 10 or 16) sets how many LEDs are on the strip, with no rebuild. Every effect, the pitch → position range and the tuner spread over that many LEDs; the rest of the 16-LED buffer stays black. Changing it blanks the strip and restarts the effect. **Reset defaults** keeps the LED count, since it describes the strip rather than an effect. Over USB serial any count from 1 to 16 can be set, e.g. `{"ledCount":12}`; the page then adds 12 to the list.
+**LED count** (8, 10 or 16) sets how many LEDs are on the strip, with no rebuild. Every effect, the pitch → position range and the tuner spread over that many LEDs; the rest of the 16-LED buffer stays black. Changing it blanks the strip and restarts the effect. **Reset defaults** keeps the LED count and the current limit, since they describe the hardware rather than an effect. Over USB serial any count from 1 to 16 can be set, e.g. `{"ledCount":12}`; the page then adds 12 to the list.
+
+**Current limit** (100-1000 mA, default 500) protects the LED power supply. Before each frame FastLED estimates the LED current from the colors and brightness; a frame that would exceed the limit is dimmed to fit, other frames are untouched. So at high brightness mostly-white effects stop getting brighter while single-color ones still do. Things to know:
+
+- It is an estimate, not a measurement: FastLED counts ~43 mA per LED at full white, and some WS2812B draw up to 60 mA. Set the limit about 30% below what the supply can deliver.
+- 16 LEDs at full white are ~710 mA in this estimate, so 750 mA and above never limits.
+- It covers the LEDs only. If the ESP32 runs from the same supply, leave room for its Wi-Fi peaks (several hundred mA).
+- Presets do not change it. Over USB serial: `{"ledMaxMa":400}`.
 
 Effects (the number is what saved settings store; new effects are only ever appended):
 
@@ -933,7 +940,7 @@ Notes:
 
 ## Presets
 
-A preset is a one-tap look. It sets only the **effect, speed, trail, static color and note colors**. It never changes power, brightness, pitch range, Reverse or the audio analysis settings (noise gate, full scale, release, attack threshold and pitch confidence).
+A preset is a one-tap look. It sets only the **effect, speed, trail, static color and note colors**. It never changes power, brightness, the current limit, pitch range, Reverse or the audio analysis settings (noise gate, full scale, release, attack threshold and pitch confidence).
 
 | # | Preset | Effect | Speed | Trail | Colors |
 |---|---|---|---|---|---|
