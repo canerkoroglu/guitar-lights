@@ -10,6 +10,7 @@ void AudioAnalyzer::configure(float fs, float fullScaleLsb) {
   fullScale_ = fullScaleLsb;
   lp_.lowPass(fs, LEVEL_LP_HZ);
   att_.configure(fs);
+  bands_.configure(fs, fullScaleLsb);
   noise_.configure(AttackDetector::HOP / fs);
   yin_.configure(fs, MIN_HZ, MAX_HZ, PITCH_WINDOW);
   tracker_.configure(fs / PITCH_HOP);
@@ -44,6 +45,9 @@ void AudioAnalyzer::process(const float* ac, size_t n, const AnalyzerParams& p) 
         hopsSinceAttack_ = 0;
       }
       out_.rise = att_.riseDb();
+
+      bands_.processHop(hop_, AttackDetector::HOP, out_.db > out_.gateDb, p.fullDb, p.releaseMs);
+      for (int b = 0; b < BandAnalyzer::BANDS; b++) out_.band[b] = bands_.level(b);
 
       const bool quiet = hopsSinceAttack_ * AttackDetector::HOP >= QUIET_AFTER_S * fs_ && !out_.pitch.valid;
       noise_.update(out_.db, quiet);

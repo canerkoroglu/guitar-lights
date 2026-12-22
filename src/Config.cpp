@@ -60,6 +60,10 @@ void ConfigStore::setDefaults() {
   d.attackDb    = 6;
   d.pitchConf   = 85;
 
+  d.idleSec     = 0;
+  d.idleMode    = MODE_AURORA;
+  d.wifiOffMin  = 0;
+
   portENTER_CRITICAL(&settingsMux);
   g = d;
   portEXIT_CRITICAL(&settingsMux);
@@ -121,6 +125,10 @@ String ConfigStore::toJson() {
   doc["attackDb"]  = s.attackDb;
   doc["pitchConf"] = s.pitchConf;
 
+  doc["idleSec"]    = s.idleSec;
+  doc["idleMode"]   = s.idleMode;
+  doc["wifiOffMin"] = s.wifiOffMin;
+
   String out;
   serializeJson(doc, out);
   return out;
@@ -161,6 +169,12 @@ bool ConfigStore::fromJson(const String& body, String& err) {
   if (!doc["releaseMs"].isNull()) next.releaseMs   = constrain(doc["releaseMs"].as<int>(), 20, 1000);
   if (!doc["attackDb"].isNull())  next.attackDb    = constrain(doc["attackDb"].as<int>(), 2, 30);
   if (!doc["pitchConf"].isNull()) next.pitchConf   = constrain(doc["pitchConf"].as<int>(), 50, 99);
+  if (!doc["idleSec"].isNull())    next.idleSec    = constrain(doc["idleSec"].as<int>(), 0, 3600);
+  if (!doc["idleMode"].isNull()) {
+    const int m = doc["idleMode"].as<int>();
+    if (m >= 0 && m < MODE_COUNT && isAmbient(m)) next.idleMode = m;
+  }
+  if (!doc["wifiOffMin"].isNull()) next.wifiOffMin = constrain(doc["wifiOffMin"].as<int>(), 0, 120);
   if (next.fullDb < next.gateDb + 6)    next.fullDb      = next.gateDb + 6;   // keep a usable range
 
   portENTER_CRITICAL(&settingsMux);

@@ -27,6 +27,9 @@ static const TProgmemRGBPalette16 AuroraColors_p = {
   0x300060, 0x000000, 0x004030, 0x00a050, 0x00ff80, 0x40ffa0, 0x00c070, 0x006030
 };
 
+// Frequency bands: low, mid, high.
+static const CRGB BAND_COLOR[3] = {CRGB(255, 20, 0), CRGB(0, 255, 40), CRGB(0, 60, 255)};
+
 // Trail 1..100 -> per-frame fade amount (long trail = gentle fade).
 static inline uint8_t trailFade(const Settings& s) {
   return (uint8_t)map(s.trail, 1, 100, 90, 3);
@@ -63,6 +66,7 @@ void EffectEngine::recolorRecent(const Settings& s, const AudioFeatures& a) {
   flashColor_ = blend(CRGB(CRGB::White), c, 64);
   burstColor_ = c;
   pulseColor_ = c;
+  beatColor_  = c;
 }
 
 // VU bar: lit LED count follows level; green at the start -> red at the end.
@@ -149,6 +153,9 @@ void EffectEngine::render(const Settings& s, uint32_t now, const AudioFeatures& 
     case MODE_PEAK_HOLD_VU:    renderPeakHoldVu(s, a, now, dt);          break;
     case MODE_CENTER_BURST:    renderCenterBurst(s, a, dt);              break;
     case MODE_NOTE_RAIN:       renderNoteRain(s, a, dt);                 break;
+    case MODE_BANDS:           renderBands(s, a);                        break;
+    case MODE_TONE_COLOR:      renderToneColor(a, dt);                   break;
+    case MODE_BEAT:            renderBeat(s, a, dt);                     break;
 
     default:
       fill_solid(leds_, n_, CRGB::Black);
@@ -592,5 +599,69 @@ void EffectEngine::renderNoteRain(const Settings& s, const AudioFeatures& a, flo
       continue;
     }
     dotAt(s, d.pos, c);
+  }
+}
+
+// Frequency bands (readme.md Effect 6): the strip is split into low (red),
+// mid (green) and high (blue) parts, 5 + 6 + 5 LEDs of 16. In each part a bar
+// grows from its middle with that band's level. Trail = fall-back.
+void EffectEngine::renderBands(const Settings& s, const AudioFeatures& a) {
+  fadeToBlackBy(leds_, n_, trailFade(s));
+  const int   edge[4]  = {0, (n_ * 5 + 8) / 16, (n_ * 11 + 8) / 16, (int)n_};
+  const float level[3] = {a.low, a.mid, a.high};
+  for (int b = 0; b < 3; b++) {
+    const int len = edge[b + 1] - edge[b];
+    if (len <= 0 || level[b] <= 0.0f) continue;
+    const float center = (len - 1) / 2.0f;
+    const float reach  = level[b] * (center + 1.0f);
+    const CRGB  c      = scaled(BAND_COLOR[b], 0.25f + 0.75f * level[b]);
+    for (int i = 0; i < len; i++) {
+      const float w = constrain(reach - fabsf(i - center), 0.0f, 1.0f);   // soft edge
+      if (w > 0.0f) leds_[idx(s, edge[b] + i)] |= scaled(c, w);
+    }
+  }
+}
+
+// Tone color: the whole strip in one color mixed from the bands, red for low,
+// green for mid, blue for high, as bright as the playing. A dark tone reads
+// red to amber, a bright one cyan to blue.
+void EffectEngine::renderToneColor(const AudioFeatures& a, float dt) {
+  const float in[3] = {a.low, a.mid, a.high};
+  float top = 0.0f;
+  for (int b = 0; b < 3; b++) {
+    tone_[b] += (in[b] - tone_[b]) * fminf(1.0f, dt / (in[b] > tone_[b] ? 0.03f : 0.12f));
+    top = fmaxf(top, tone_[b]);
+  }
+  CRGB c = CRGB::Black;
+  if (top > 0.02f) {
+    for (int b = 0; b < 3; b++) {
+      const float share = tone_[b] / top;   // squared: purer colors
+      c += scaled(BAND_COLOR[b], share * share);
+    }
+    c = scaled(c, fminf(1.0f, top * 1.2f));
+  }
+  fill_solid(leds_, n_, c);
+}
+
+// On the beat: the two halves of the strip flash in turn on every beat of the
+// tempo picked up from the playing, in the note color, and keep going between
+// picks. Until there is a tempo each pick flashes the whole strip instead.
+// Trail = how long a flash glows.
+void EffectEngine::renderBeat(const Settings& s, const AudioFeatures& a, float dt) {
+  const bool newBeat = a.tempoValid && a.beat != beat_;
+  // hadTempo_: the pick that completes a tempo is a beat, but not counted yet.
+  if (newBeat || (a.attackDetected && !hadTempo_)) {
+    beatK_     = a.tempoValid ? 1.0f : fmaxf(0.35f, a.attackStrength);
+    beatColor_ = noteOrStatic(s, a);
+  }
+  beat_     = a.beat;
+  hadTempo_ = a.tempoValid;
+  beatK_ *= expf(-dt / (0.05f + s.trail * 0.004f));   // 54-450 ms
+
+  const CRGB on  = scaled(beatColor_, beatK_);
+  const CRGB off = a.tempoValid ? scaled(beatColor_, beatK_ * 0.12f) : on;
+  for (uint16_t i = 0; i < n_; i++) {
+    const bool secondHalf = i >= (n_ + 1) / 2;
+    leds_[idx(s, i)] = secondHalf == (bool)(a.beat & 1) ? on : off;
   }
 }

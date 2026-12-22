@@ -1,17 +1,19 @@
 #include "WifiAp.h"
 #include <WiFi.h>
+#include <ESPmDNS.h>
 #include <Preferences.h>
 #include "Config.h"
+#include "IdleTimer.h"
+#include "Restart.h"
 
 namespace {
 
-constexpr uint32_t RESTART_DELAY_MS = 1500;   // lets the HTTP reply go out first
 constexpr const char* NVS_SPACE = "guitarwifi";
 constexpr const char* NVS_KEY   = "pass";
 
-String   password;
-bool     restartPending = false;
-uint32_t restartAt      = 0;
+String    password;
+bool      on = false;
+IdleTimer unused;
 
 // WPA2 passphrase: 8-63 printable ASCII characters.
 bool valid(const String& p) {
@@ -22,9 +24,11 @@ bool valid(const String& p) {
   return true;
 }
 
-void scheduleRestart() {
-  restartPending = true;
-  restartAt      = millis();
+void start() {
+  WiFi.mode(WIFI_AP);
+  on = WiFi.softAP(WifiAp::SSID, password.c_str());
+  if (on && MDNS.begin(WifiAp::MDNS_NAME)) MDNS.addService("http", "tcp", 80);
+  unused.restart();
 }
 
 }  // namespace
@@ -37,8 +41,32 @@ void WifiAp::begin() {
     prefs.end();
   }
   if (!valid(password)) password = DEFAULT_PASS;
-  WiFi.mode(WIFI_AP);
-  WiFi.softAP(SSID, password.c_str());
+  start();
+}
+
+bool WifiAp::isOn() { return on; }
+
+void WifiAp::setOn(bool wanted) {
+  if (wanted == on) return;
+  if (wanted) {
+    start();
+  } else {
+    MDNS.end();
+    WiFi.mode(WIFI_OFF);
+    on = false;
+  }
+  Serial.printf("wifi: %s\n", on ? "on" : "off");
+}
+
+void WifiAp::loop() {
+  if (!on) return;
+  // Once a second: asking the driver for its client list is not free.
+  static uint32_t lastCheck = 0;
+  const uint32_t now = millis();
+  if (now - lastCheck < 1000) return;
+  lastCheck = now;
+  const uint32_t timeout = ConfigStore::snapshot().wifiOffMin * 60000UL;
+  if (unused.update(now, WiFi.softAPgetStationNum() > 0, timeout)) setOn(false);
 }
 
 bool WifiAp::usingDefault() { return password == DEFAULT_PASS; }
@@ -49,14 +77,8 @@ bool WifiAp::setPassword(const String& pass) {
   if (!prefs.begin(NVS_SPACE, false)) return false;
   const bool saved = prefs.putString(NVS_KEY, pass) == pass.length();
   prefs.end();
-  if (saved) scheduleRestart();
+  if (saved) Restart::schedule();
   return saved;
 }
 
 bool WifiAp::resetPassword() { return setPassword(DEFAULT_PASS); }
-
-void WifiAp::loop() {
-  if (!restartPending || millis() - restartAt < RESTART_DELAY_MS) return;
-  ConfigStore::save();   // a settings change may still be waiting for its deferred save
-  ESP.restart();
-}

@@ -35,7 +35,8 @@ void AudioDsp::process(const float* ac, size_t n, const Settings& s) {
   const AnalyzerOutput& o = analyzer.output();
   const Snapshot out = {o.level, o.db, o.gateDb, o.noiseDb, o.rise, o.attacks, o.attackStrength,
                         o.pitch.valid, o.pitch.midi, o.pitch.midiNote, o.pitch.cents,
-                        o.pitch.confidence, o.velocity, cpu};
+                        o.pitch.confidence, o.velocity,
+                        {o.band[0], o.band[1], o.band[2]}, cpu};
   portENTER_CRITICAL(&mux);
   published = out;
   portEXIT_CRITICAL(&mux);

@@ -705,6 +705,12 @@ Acceptance criteria:
 
 FFT is optional for the first working version.
 
+Current firmware (`lib/dsp/BandAnalyzer`): IIR crossovers (24 dB per octave) at 250 Hz and 1 kHz instead of an FFT, because they are cheap and add no block delay. Each band learns its own noise while the gate is closed and gives a level from 0 to 1 covering the loudest 30 dB below full scale. Mid and high are raised by 4 and 10 dB, since a guitar has less energy there.
+
+## Tempo
+
+`lib/dsp/TempoTracker` finds the tempo (60-180 BPM) from the times of the picks. It needs about six steady picks, 2-5 s of playing, accepts uneven timing and left-out notes, and treats steady eighth notes as the beat they divide. It reports no tempo for free playing, and forgets the tempo a few seconds after you stop.
+
 ---
 
 ## Phase 7 - Effect Engine
@@ -753,7 +759,7 @@ A long press may control brightness.
 
 A short press changes effect.
 
-Current firmware (`src/ModeButton.cpp`): one push button from XIAO D1 (DevKit GPIO25) to GND, using the internal pull-up, no other parts. A **short press** applies the next preset (wrapping around after the last; the first press after boot applies preset 0), and turns the LEDs on if they are off. A **long press** (0.8 s) turns the LEDs on or off, as soon as it is reached. Presses are debounced (30 ms) and go through the same settings merge and deferred save as the web page. Over USB serial, `button down` / `button up` simulate a press with no button wired.
+Current firmware (`src/ModeButton.cpp`): one push button from XIAO D1 (DevKit GPIO25) to GND, using the internal pull-up, no other parts. A **short press** applies the next favorite preset (see Presets), or the next of all presets while there are no favorites. It wraps around after the last, starts with the first one after boot, and turns the LEDs on if they are off. **Holding it for 0.8 s** turns the LEDs on or off. **Holding it for 3 s** switches Wi-Fi on or off instead, and the LEDs return to how they were before the press. Presses are debounced (30 ms) and go through the same settings merge and deferred save as the web page. Over USB serial, `button down` / `button up` simulate a press with no button wired.
 
 ---
 
@@ -854,7 +860,7 @@ The effect layer should consume features.
 |---|---|---|
 | Guitar input (buffer output, through the 1kΩ) | **D0** (GPIO1, ADC1_CH0) | GPIO34 (ADC1_CH6) |
 | WS2812B data (through the 330Ω) | **D10** (GPIO9) | GPIO18 |
-| Mode button (to GND; short press next preset, long press LEDs on/off) | D1 (GPIO2) | GPIO25 |
+| Mode button (to GND; short press next preset, 0.8 s LEDs on/off, 3 s Wi-Fi on/off) | D1 (GPIO2) | GPIO25 |
 | Buffer supply | 3V3 | 3V3 |
 | Common ground | GND | GND |
 
@@ -921,6 +927,9 @@ Effects (the number is what saved settings store; new effects are only ever appe
 | 16 | Whole strip | Fire | Fire2012-style flames rising from LED 0. Sparking grows with level, attacks add heat at the base, embers when silent. Trail = flame height |
 | 22 | Whole strip | Pulse | Each pick makes the whole strip beat like a heart in the note color: a strong pulse and a softer one 180 ms later. After 2 s with no attack and the level at 0 it keeps a slow, dim heartbeat in the static color. Speed = idle heart rate (40-120 BPM), Trail = how long each beat glows |
 | 23 | Whole strip | Peak hold VU | Level bar in the note color (static color with no note), brighter toward its tip, with a white dot that holds the peak for 0.6 s and then falls back. Speed = how fast the peak dot falls |
+| 26 | Whole strip | Frequency bands | Low (red), mid (green) and high (blue) each have their part of the strip, 5 + 6 + 5 LEDs of 16; a bar grows from the middle of each part. Trail = fall-back (readme Effect 6) |
+| 27 | Whole strip | Tone color | One color on the whole strip, mixed from the bands: red for a dark tone, green in the middle, blue for a bright one. Brightness follows the playing |
+| 28 | Whole strip | On the beat | The two halves flash in turn on every beat of the tempo found in your playing, in the note color, also between picks. Without a tempo each pick flashes the whole strip. Trail = glow time |
 | 5 | Moving | Pitch position | Dot at the note's place between lowest and highest note, with a trail (readme Effect 4) |
 | 6 | Moving | Pitch direction | Bands travel up while pitch rises, down while it falls, still on a steady note (readme Effect 5) |
 | 7 | Moving | Note flow | Each note's color enters at one end and scrolls along the strip |
@@ -933,7 +942,7 @@ Effects (the number is what saved settings store; new effects are only ever appe
 
 Notes:
 
-- Effects that color by note use the **static color** while no pitch is known. Peak flash uses white. Sustain keeps the last note color through its fade. Police lights always use red and blue.
+- Effects that color by note use the **static color** while no pitch is known. Peak flash uses white. Sustain keeps the last note color through its fade. Police lights always use red and blue; Frequency bands and Tone color always use red, green and blue.
 - To try audio effects without a guitar, press **Test pick** in the Live card (a random note in the pitch → position range), or send `hit` (or `hit N` for MIDI note N) over USB serial: it acts like a hard pick on that note, ringing for 1 s.
 - Everything with a direction respects **Reverse**.
 - The page dims the Speed, Trail and Static color rows when the selected effect does not use them.
@@ -974,6 +983,9 @@ A preset is a one-tap look. It sets only the **effect, speed, trail, static colo
 | 21 | Ice comet | Comet | 70 | 65 | Ice |
 | 22 | Sunset | Note flow | 25 | 85 | Sunset |
 | 23 | Lava lamp | Lava | 12 | 50 | - |
+| 24 | Spectrum | Frequency bands | 50 | 45 | - |
+| 25 | Tone color | Tone color | 50 | 50 | - |
+| 26 | On the beat | On the beat | 50 | 45 | Neon, static #ff40a0 |
 
 Note color sets (C to B):
 
@@ -987,6 +999,27 @@ Sunset   ff0000 ff3300 ff6600 ff9900 ff6633 ff3366 ff0066 cc0099 9900cc cc0099 f
 
 The preset table lives in firmware (`src/Presets.cpp`, name + partial settings JSON) and is applied through the same settings merge and 2-second deferred save as the web page, so the Phase 8 mode button can cycle presets without a phone. On the page, the **Presets** card sits right below the live preview: tapping a preset applies it, refreshes every control and shows "Preset: name".
 
+**Favorites:** switch on **Choose favorites** and tap presets to add or remove them (★). The button on the guitar then goes through the favorites only.
+
+**Your own presets:** set up a look, type a name and press **Save look**. There is room for 8; saving under an existing name replaces it. With **Choose favorites** on, × deletes one. Own presets have ids 100-107. They and the favorites are kept apart from the settings, so **Reset defaults** does not remove them.
+
+## Silence and power saving
+
+Both are off by default, in the **Silence and power saving** card:
+
+- **Silence effect** (`idleSec`, `idleMode`): after the chosen time without playing, a calm ambient effect takes over. Your effect returns with the next note. It only stands in for effects that need audio, and the saved settings do not change.
+- **Wi-Fi off when unused** (`wifiOffMin`): Wi-Fi goes off after that many minutes without a connected device. Hold the button on the guitar for 3 s to switch it back on, or switch the board off and on: Wi-Fi is always on after a restart.
+
+## Firmware update over Wi-Fi
+
+1. Change the default Wi-Fi password if you have not yet. Updates are refused until then, because anyone nearby could install firmware with the published one.
+2. Build: `pio run -e xiao_esp32s3` (or `esp32dev`). The file is `.pio/build/<board>/firmware.bin`.
+3. Open **Firmware update** on the page, choose the file and press **Install**. The strip fills up in blue while it is written. The board restarts and the page shows the running version.
+
+The new firmware goes into a second app slot, so a broken or interrupted upload changes nothing, and a file for the other board is refused. The first start is a trial of about 10 s with the guitar input running. If the board restarts before that, for example because of a crash, the old firmware comes back. So do not switch it off in the first seconds. Settings are kept.
+
+An ESP32 DevKit flashed with an older version of this project needs one more update over USB first, because its flash had a single app slot. The XIAO already has two. The firmware side is `src/FirmwareUpdate.cpp`.
+
 The **Audio** panel always uses the physical guitar input (XIAO D0, DevKit GPIO34). It shows a live level meter with an attack indicator and a pitch readout (note, cents, confidence), and lets you adjust the noise gate, full scale, release time, attack threshold and pitch confidence (see Audio Analysis below). **Automatic noise gate** (on by default) keeps the gate a few dB above the measured noise by itself, and the gate label then shows the gate in use; moving the gate slider switches to manual. **Calibrate** measures eight consecutive 250 ms noise windows while the strings are muted, sets a manual noise gate 10 dB above the noisiest measured RMS window (switching the automatic gate off), and keeps full scale at least 6 dB above the gate. The updated settings are saved through the normal deferred NVS save.
 
 Settings apply to the LEDs immediately and are saved to flash (NVS) after 2 seconds without further changes, so they survive power cycles.
@@ -997,16 +1030,20 @@ API (JSON):
 GET  /api/config   current settings
 POST /api/config   partial or full update, applied live
 POST /api/reset    restore defaults
-GET  /api/leds     {"leds": [...], "level", "db", "gate", "rise", "attacks", "note", "cents", "conf", "tuner"}: LED colors (LED 0 first), audio level, noise gate in use, pitch and whether the tuner is on
+GET  /api/leds     {"leds": [...], "level", "db", "gate", "rise", "attacks", "note", "cents", "conf", "tuner", "bands", "bpm"}: LED colors (LED 0 first), audio level, noise gate in use, pitch, whether the tuner is on, low/mid/high levels (0-1) and tempo (0 = none)
 POST /api/tuner?on=1    tuner on the LEDs on (1) or off (0)
 POST /api/wifi     {"password": "..."}: save a new Wi-Fi password and restart the board
 POST /api/hit      synthetic hard pick on a random note in the pitch range, returns {"midi"}
 GET  /api/adc      guitar input stats + latest 512 samples
-GET  /api/system   {"reset", "abnormal", "up", "heap", "minHeap", "defaultPass"}: last restart reason, uptime (s), free heap now and lowest (bytes), whether the Wi-Fi password is still the default
+GET  /api/system   {"reset", "abnormal", "up", "heap", "minHeap", "defaultPass", "version", "trial"}: last restart reason, uptime (s), free heap now and lowest (bytes), whether the Wi-Fi password is still the default, firmware version (git), whether new firmware is still on trial
 POST /api/calibrate   start noise-floor calibration (requires a live ADC)
 GET  /api/calibrate   calibration progress/result
-GET  /api/presets  {"presets": ["Classic VU", ...]}
+GET  /api/presets  {"presets": ["Classic VU", ...], "user": [{"id", "name"}, ...], "fav": [ids], "slots": 8}
 POST /api/preset?i=N    apply preset N, returns the full settings JSON
+POST /api/preset/save   {"name": "..."}: save the current look; returns the preset list
+POST /api/preset/delete?i=N      delete an own preset; returns the preset list
+POST /api/preset/fav?i=N&on=1    favorite on (1) or off (0); returns the preset list
+POST /api/update?size=BYTES      firmware.bin as a multipart upload with the header X-Guitar: 1
 ```
 
 The **Guitar input** panel shows a live oscilloscope of the guitar input, DC level, peak-to-peak, RMS, measured sample rate, samples near the ADC's digital rails, and samples outside the calibrated accuracy range. **ADC rail** means samples are within 8 raw counts of the ADC's minimum or maximum code. **Outside accurate range** means samples are outside the range Espressif specifies as accurate at 11 dB (ESP32: 150–2450 mV, ESP32-S3: 0–3100 mV); it does not by itself mean clipping. The status also reports No signal, Bias off, or ADC not running.
@@ -1018,11 +1055,12 @@ USB serial commands (one per line; 115200 baud on the DevKit, any rate on the XI
 ```text
 {json}   apply settings, same format as POST /api/config (saved immediately)
 cfg      print current settings
-presets  list the presets
+presets  list the presets, own ones included; * = favorite
 preset N apply preset N (deferred save, like the web page)
 leds     print the LED buffer as hex, LED 0 first
 feat     audio features: level, dB, noise gate in use, measured noise floor, onset, attacks,
-         pitch (note, cents, confidence), DSP CPU %
+         pitch (note, cents, confidence), low/mid/high bands, DSP CPU %
+tempo    tempo found in the playing
 adc      guitar input statistics
 scope    latest 512 raw ADC samples
 pull up|down|off  weak internal pull on the input pin, to test the ADC with nothing
@@ -1032,7 +1070,8 @@ hit [N]  synthetic hard pick on MIDI note N (default 52 = E3), ringing for 1 s,
          to try audio effects without a guitar
 button down|up  simulate the mode button: down switches the pin's pull-up to a
          pull-down so it reads like a pressed button
-wifi     access point name and whether the password is the default
+wifi     access point name, on or off, and whether the password is the default
+wifi on|off  switch Wi-Fi now
 wifi password X  change the Wi-Fi password to X, then restart
 wifi reset  back to the default password, then restart
 wdtest   stall loop() to test the watchdog: the board restarts after 8 s and the
@@ -1045,7 +1084,7 @@ Firmware notes:
 - Task watchdog: `loop()` and the audio task are watched with an 8 s period (longer than the web server's worst-case 5 s wait for a slow client). If either stops running, the board restarts and reports reset reason `task_wdt`. The core feeds the watchdog before each `loop()` call; the audio task feeds it once per DMA read (at most 100 ms plus an ADC restart).
 - The audio task owns the ADC: it starts the ADC itself and is the only task that stops or restarts it. The IDF's ADC lock is a mutex taken on start and given back on stop, so stopping from the audio task an ADC that `setup()` started failed an assertion and rebooted the board (seen on the XIAO as reset reason `panic` in `adc_digi_stop`). Both boards: a DMA read has a 100 ms timeout; after three consecutive failures the task restarts the ADC (~0.3 s without audio) and counts it. The count is in the `adc` command, the heartbeat (`restarts=`) and the Guitar input panel (**ADC restarts**). What made the XIAO's ADC stop delivering data that one time is not known: 60 settings saves in a row did not reproduce it.
 - FastLED is pinned to 3.7.8. FastLED 3.10.x does not detect the ESP32 RMT driver on Arduino-ESP32 core 2.0.x and falls back to a blocking bit-bang driver that flickers with Wi-Fi active.
-- Partitions: the XIAO uses the board's `default_8MB.csv` (two 3.2 MB app slots, room for OTA); the DevKit uses `huge_app.csv` (3 MB app, no OTA).
+- Partitions: the XIAO uses the board's `default_8MB.csv` (two 3.2 MB app slots); the DevKit uses `min_spiffs.csv` (two 1.9 MB app slots). Updates over Wi-Fi need the second slot.
 - On the XIAO ESP32S3, guitar input uses the ADC digital controller with DMA (the S3 has no I2S ADC mode), so sample timing is set by hardware. Measured on the XIAO:
   - Oversampling: the ADC runs at ~80.6 kHz and each group of 5 results is averaged, giving ~16.13 kHz. Averaging N samples lowers the ADC's own (white) noise by 10·log10(N) dB. Measured with the guitar connected and the strings quiet: raw input noise -46.1 dB RMS with pairs at 32 kHz (as on the DevKit), -50.3 dB with groups of 4 at 64 kHz, -51.8 dB with groups of 5. The S3 maximum is 83.3 kHz, so 5 is the most that keeps ~16 kHz.
   - The true output rate is ~16.13 kHz: the digital controller clock is 2.5 MHz and the driver rounds the interval down, so 80000 requested gives 2.5 MHz / 31 = 80645 Hz, divided by 5 = 16129 Hz (measured 16127–16128 Hz).
@@ -1178,6 +1217,12 @@ pio test -e native
 - a low E left to ring for 8 s, and a ringing power chord: the gate does not rise
 - with the automatic gate off, the manual gate is used
 - the 2 kHz low-pass lowers white ADC noise by more than 4 dB in the level path, and every note from E2 to E6 stands further above the noise than without it (peak loss under 2 dB up to E5)
+
+`test/test_bands` checks the low, mid and high bands: noise lights none of them, 110 / 500 / 2500 Hz each light only their own, a low string gives more low than a high string, the pick is brighter than the ringing note, and a harder pick raises all three.
+
+`test/test_tempo` checks the tempo with uneven timing: quarter and eighth notes, left-out notes, a tempo change, free playing (no tempo), beats in time, and forgetting it after playing stops.
+
+`test/test_control` checks the timer behind the silence effect and Wi-Fi switch-off, and the order in which the mode button goes through presets.
 
 GitHub Actions (`.github/workflows/build.yml`) runs these tests and builds the firmware for both boards on every push to `main`.
 
@@ -1396,11 +1441,9 @@ Possible future additions:
 
 - Bluetooth configuration
 - Mobile app
-- OTA firmware update
-- Saving your own presets (24 built-in presets exist, see Presets)
 - Saving several note color palettes (one can be edited on the page)
 - MIDI output
-- Metronome synchronization
+- Synchronization with an external metronome
 - Battery level display
 - Accelerometer/IMU for motion-reactive effects
 - Ambient microphone mode

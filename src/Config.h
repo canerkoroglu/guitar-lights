@@ -41,8 +41,17 @@ enum EffectMode : uint8_t {
   MODE_PEAK_HOLD_VU,   // 23 whole strip
   MODE_CENTER_BURST,   // 24 moving
   MODE_NOTE_RAIN,      // 25 moving
+  MODE_BANDS,          // 26 whole strip (readme Effect 6)
+  MODE_TONE_COLOR,     // 27 whole strip
+  MODE_BEAT,           // 28 whole strip, in time with the picks (TempoTracker)
   MODE_COUNT
 };
+
+// Effects that need no audio: the ones offered as the silence effect.
+constexpr bool isAmbient(uint8_t mode) {
+  return mode <= MODE_BREATHING || (mode >= MODE_TWINKLE && mode <= MODE_LAVA) ||
+         mode == MODE_POLICE || mode == MODE_AURORA;
+}
 
 struct RGBColor { uint8_t r, g, b; };
 
@@ -79,6 +88,10 @@ struct Settings {
   uint8_t  attackDb;           // attack threshold: level rise within 12 ms (dB)
   uint8_t  pitchConf;          // Phase 4: minimum pitch confidence, % (YIN threshold = 1 - this)
 
+  // Silence and power saving
+  uint16_t idleSec;            // seconds without playing until the silence effect, 0 = never
+  uint8_t  idleMode;           // ambient effect shown then (isAmbient)
+  uint8_t  wifiOffMin;         // minutes without a connected device until Wi-Fi goes off, 0 = never
 };
 
 namespace ConfigStore {

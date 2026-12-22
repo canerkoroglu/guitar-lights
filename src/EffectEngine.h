@@ -60,6 +60,9 @@ private:
   void renderPeakHoldVu(const Settings& s, const AudioFeatures& a, uint32_t now, float dt);
   void renderCenterBurst(const Settings& s, const AudioFeatures& a, float dt);
   void renderNoteRain(const Settings& s, const AudioFeatures& a, float dt);
+  void renderBands(const Settings& s, const AudioFeatures& a);
+  void renderToneColor(const AudioFeatures& a, float dt);
+  void renderBeat(const Settings& s, const AudioFeatures& a, float dt);
 
   CRGB*    leds_    = nullptr;
   uint16_t n_       = 0;
@@ -89,6 +92,11 @@ private:
   bool     burstActive_ = false;
   Drop     drops_[MAX_DROPS] = {};          // Note rain
   float    rainAcc_ = 0.0f;
+  float    tone_[3] = {};                   // Tone color: smoothed low / mid / high
+  float    beatK_ = 0.0f;                   // On the beat: brightness of the current flash
+  uint32_t beat_  = 0;
+  bool     hadTempo_ = false;
+  CRGB     beatColor_ = CRGB::Black;
   float    tunerCents_ = 0.0f;
   int      tunerNote_  = -1;
   uint32_t tunerLastNow_ = 0;

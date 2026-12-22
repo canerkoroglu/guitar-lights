@@ -1,5 +1,9 @@
 #include "Presets.h"
+#include <ArduinoJson.h>
+#include <Preferences.h>
+#include <initializer_list>
 #include "Config.h"
+#include "PresetCycle.h"
 
 // Note color sets, C to B.
 #define RAINBOW R"(["#ff0000","#ff7f00","#ffff00","#7fff00","#00ff00","#00ff7f","#00ffff","#007fff","#0000ff","#7f00ff","#ff00ff","#ff007f"])"
@@ -41,24 +45,156 @@ const Preset PRESETS[] = {
   {"Ice comet",     R"({"mode":18,"speed":70,"trail":65,"noteColors":)" ICE "}"},
   {"Sunset",        R"({"mode":7,"speed":25,"trail":85,"noteColors":)" SUNSET "}"},
   {"Lava lamp",     R"({"mode":12,"speed":12,"trail":50})"},
+  {"Spectrum",      R"({"mode":26,"speed":50,"trail":45})"},
+  {"Tone color",    R"({"mode":27,"speed":50,"trail":50})"},
+  {"On the beat",   R"({"mode":28,"speed":50,"trail":45,"staticColor":"#ff40a0","noteColors":)" NEON "}"},
 };
 
-constexpr size_t COUNT = sizeof(PRESETS) / sizeof(PRESETS[0]);
-int lastApplied = -1;
+constexpr int COUNT = sizeof(PRESETS) / sizeof(PRESETS[0]);
+static_assert(COUNT <= 64 && COUNT <= Presets::USER_BASE, "favorites are a 64-bit mask");
+
+constexpr const char* NVS_SPACE = "guitarpre";
+
+struct UserPreset { String name, look; };   // look: same JSON as above; empty = free slot
+UserPreset users[Presets::USER_SLOTS];
+uint64_t   favBuiltIn = 0;                  // bit = preset id
+uint8_t    favUser    = 0;                  // bit = slot
+int        lastApplied = -1;
+
+int  slotOf(int id) { return id - Presets::USER_BASE; }
+bool isUser(int id) {
+  return id >= Presets::USER_BASE && slotOf(id) < Presets::USER_SLOTS && users[slotOf(id)].look.length();
+}
+bool exists(int id) { return (id >= 0 && id < COUNT) || isUser(id); }
+
+const char* slotKey(int slot) {
+  static char k[4];
+  snprintf(k, sizeof(k), "u%d", slot);
+  return k;
+}
+
+bool saveFavorites() {
+  Preferences p;
+  if (!p.begin(NVS_SPACE, false)) return false;
+  const bool ok = p.putULong64("favB", favBuiltIn) && p.putUChar("favU", favUser);
+  p.end();
+  return ok;
+}
+
+bool validName(const String& n) {
+  if (!n.length() || n.length() > Presets::NAME_MAX_BYTES) return false;
+  for (size_t i = 0; i < n.length(); i++) {
+    if ((uint8_t)n[i] < 0x20 || n[i] == 0x7f) return false;
+  }
+  return true;
+}
+
+// The part of the settings a preset covers.
+String currentLook() {
+  JsonDocument all, look;
+  deserializeJson(all, ConfigStore::toJson());
+  for (const char* k : {"mode", "speed", "trail", "staticColor", "noteColors"}) look[k] = all[k];
+  String out;
+  serializeJson(look, out);
+  return out;
+}
 
 }  // namespace
 
-size_t Presets::count() { return COUNT; }
+void Presets::begin() {
+  Preferences p;
+  if (!p.begin(NVS_SPACE, false)) return;
+  favBuiltIn = p.getULong64("favB", 0);
+  favUser    = p.getUChar("favU", 0);
+  for (int i = 0; i < USER_SLOTS; i++) {
+    if (!p.isKey(slotKey(i))) continue;
+    JsonDocument doc;
+    if (deserializeJson(doc, p.getString(slotKey(i)))) continue;
+    users[i].name = doc["name"].as<String>();
+    serializeJson(doc["look"], users[i].look);
+  }
+  p.end();
+}
 
-const char* Presets::name(size_t i) { return i < COUNT ? PRESETS[i].name : ""; }
+int Presets::builtInCount() { return COUNT; }
 
-bool Presets::apply(size_t i) {
-  if (i >= COUNT) return false;
+String Presets::name(int id) {
+  if (id >= 0 && id < COUNT) return PRESETS[id].name;
+  return isUser(id) ? users[slotOf(id)].name : String();
+}
+
+bool Presets::apply(int id) {
+  if (!exists(id)) return false;
   String err;
-  if (!ConfigStore::fromJson(PRESETS[i].json, err)) return false;
+  if (!ConfigStore::fromJson(isUser(id) ? users[slotOf(id)].look : String(PRESETS[id].json), err)) return false;
   ConfigStore::requestSave();
-  lastApplied = (int)i;
+  lastApplied = id;
   return true;
 }
 
 int Presets::current() { return lastApplied; }
+
+int Presets::next() {
+  int    ids[COUNT + USER_SLOTS];
+  size_t n = 0;
+  for (int pass = 0; pass < 2 && n == 0; pass++) {   // favorites, or all if there are none
+    for (int id = 0; id < COUNT; id++) if (pass || isFavorite(id)) ids[n++] = id;
+    for (int i = 0; i < USER_SLOTS; i++) {
+      const int id = USER_BASE + i;
+      if (isUser(id) && (pass || isFavorite(id))) ids[n++] = id;
+    }
+  }
+  return nextPreset(ids, n, lastApplied);
+}
+
+bool Presets::isFavorite(int id) {
+  if (id >= 0 && id < COUNT) return favBuiltIn >> id & 1;
+  return isUser(id) && (favUser >> slotOf(id) & 1);
+}
+
+bool Presets::setFavorite(int id, bool on) {
+  if (!exists(id)) return false;
+  if (isUser(id)) favUser    = on ? favUser | 1u << slotOf(id) : favUser & ~(1u << slotOf(id));
+  else            favBuiltIn = on ? favBuiltIn | 1ull << id : favBuiltIn & ~(1ull << id);
+  return saveFavorites();
+}
+
+int Presets::saveCurrent(const String& wanted, const char*& err) {
+  String name = wanted;
+  name.trim();
+  if (!validName(name)) { err = "name"; return -1; }
+  int slot = -1;
+  for (int i = USER_SLOTS - 1; i >= 0; i--) if (!users[i].look.length()) slot = i;
+  for (int i = 0; i < USER_SLOTS; i++) if (users[i].look.length() && users[i].name == name) slot = i;   // replace
+  if (slot < 0) { err = "full"; return -1; }
+
+  const String look = currentLook();
+  JsonDocument doc;
+  doc["name"] = name;
+  doc["look"] = serialized(look);
+  String body;
+  serializeJson(doc, body);
+  Preferences p;
+  bool ok = p.begin(NVS_SPACE, false);
+  if (ok) {
+    ok = p.putString(slotKey(slot), body) == body.length();
+    p.end();
+  }
+  if (!ok) { err = "flash"; return -1; }
+  users[slot]  = {name, look};
+  lastApplied  = USER_BASE + slot;
+  return lastApplied;
+}
+
+bool Presets::remove(int id) {
+  if (!isUser(id)) return false;
+  Preferences p;
+  if (!p.begin(NVS_SPACE, false)) return false;
+  const bool ok = p.remove(slotKey(slotOf(id)));
+  p.end();
+  if (!ok) return false;
+  if (isFavorite(id)) setFavorite(id, false);
+  users[slotOf(id)] = {};
+  if (lastApplied == id) lastApplied = -1;
+  return true;
+}

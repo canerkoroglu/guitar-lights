@@ -2,8 +2,10 @@
  * ModeButton.h — Phase 8 mode button: a push button between the pin and GND
  * (internal pull-up, no other parts).
  *
- *   short press  next preset, wrapping around (turns the LEDs on if off)
- *   long press   LEDs on/off, as soon as the press reaches LONG_MS
+ *   short press      next favorite preset, or next preset of all if there are
+ *                    no favorites, wrapping around (turns the LEDs on if off)
+ *   hold for 0.8 s   LEDs on/off, as soon as the press gets there
+ *   keep on to 3 s   Wi-Fi on/off instead: the LEDs go back to how they were
  *
  * Polled from loop() with a 30 ms debounce. Changes go through the same
  * settings merge and deferred save as the web page.

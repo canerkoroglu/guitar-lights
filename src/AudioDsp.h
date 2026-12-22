@@ -3,6 +3,7 @@
  *
  *   Phase 2  VU level        Phase 3  attacks
  *   Phase 4  pitch (YIN + tracker: steady note, cents, confidence)
+ *   Phase 6  low / mid / high bands
  *
  * process() runs in the audio task; snapshot() is safe from any task.
  */
@@ -28,6 +29,7 @@ namespace AudioDsp {
     float    cents;           // pitch relative to note
     float    confidence;      // 0..1 periodicity of the last accepted estimate
     float    velocity;        // semitones per second
+    float    band[3];         // low, mid, high: 0..1
     float    cpu;             // % of real time spent in process()
   };
   Snapshot snapshot();

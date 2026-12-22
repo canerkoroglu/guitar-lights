@@ -29,7 +29,8 @@
  *   button down|up  simulate the mode button (ModeButton.h)
  *   wifi    print the access point name and whether the password is the default;
  *           wifi password X  change it;  wifi reset  back to the default
- *           (both restart the board)
+ *           (both restart the board);  wifi on|off  switch it now
+ *   tempo   print the tempo picked up from the playing
  *   wdtest  stall loop() to test the watchdog: the chip restarts after
  *           WDT_TIMEOUT_S and the next boot reports reset reason task_wdt
  *
@@ -38,7 +39,7 @@
  * heartbeat (rst=...) and on the web page (System card); see ResetReason.h.
  *
  * Mode button (XIAO D1 / DevKit GPIO25 to GND): short press = next preset,
- * long press = LEDs on/off.
+ * hold 0.8 s = LEDs on/off, hold 3 s = Wi-Fi on/off.
  *
  * Onboard LED (XIAO): blinks while booting, steady when ready, a short
  * flash every 10 s while a phone/laptop is on the Wi-Fi AP (StatusLed.h).
@@ -52,7 +53,6 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
-#include <ESPmDNS.h>
 #include <FastLED.h>
 #include <esp_task_wdt.h>
 #include "Config.h"
@@ -68,6 +68,11 @@
 #include "ModeButton.h"
 #include "TestHit.h"
 #include "WifiAp.h"
+#include "Restart.h"
+#include "FirmwareUpdate.h"
+#include "IdleTimer.h"
+#include "TempoTracker.h"
+#include "FwVersion.h"
 
 // ---- Hardware ----
 #if CONFIG_IDF_TARGET_ESP32S3
@@ -80,7 +85,6 @@ static constexpr uint8_t  LED_DATA_PIN = 18;   // GPIO18 -> WS2812B DIN
 #define LED_TYPE     WS2812B
 #define COLOR_ORDER  GRB
 
-static const char* MDNS_NAME = "guitar";       // http://guitar.local/
 
 static constexpr uint32_t FRAME_MS     = 16;   // ~60 FPS
 static constexpr uint32_t HEARTBEAT_MS = 5000;
@@ -93,6 +97,8 @@ static constexpr uint32_t WDT_TIMEOUT_S = 8;
 // FastLED always sends the whole buffer and LEDs past ledCount stay black.
 CRGB         leds[MAX_LED_COUNT];
 EffectEngine engine;
+TempoTracker tempo;
+IdleTimer    silence;
 uint8_t      activeLeds = 0;   // ledCount the engine was started with
 
 static void printAdc() {
@@ -125,10 +131,13 @@ static void handleSerial() {
     } else if (line == "cfg") {
       Serial.println(ConfigStore::toJson());
     } else if (line == "presets") {
-      for (size_t i = 0; i < Presets::count(); i++) Serial.printf("%u %s\n", (unsigned)i, Presets::name(i));
+      for (int id = 0; id < Presets::USER_BASE + Presets::USER_SLOTS; id++) {
+        const String name = Presets::name(id);
+        if (name.length()) Serial.printf("%d %s%s\n", id, name.c_str(), Presets::isFavorite(id) ? " *" : "");
+      }
     } else if (line.startsWith("preset ")) {
-      const size_t i = (size_t)line.substring(7).toInt();
-      if (Presets::apply(i)) Serial.printf("preset %s\n", Presets::name(i));
+      const int id = line.substring(7).toInt();
+      if (Presets::apply(id)) Serial.printf("preset %s\n", Presets::name(id).c_str());
       else                   Serial.println(F("error no such preset"));
     } else if (line == "leds") {
       for (uint16_t i = 0; i < activeLeds; i++) {
@@ -138,10 +147,10 @@ static void handleSerial() {
     } else if (line == "feat") {
       const AudioDsp::Snapshot d = AudioDsp::snapshot();
       Serial.printf("feat level=%.3f db=%.1f gate=%.1f noise=%.1f rise=%.1f attacks=%u strength=%.2f "
-                    "pitch=%d note=%d midi=%.2f cents=%.1f conf=%.2f vel=%.1f cpu=%.1f\n",
+                    "pitch=%d note=%d midi=%.2f cents=%.1f conf=%.2f vel=%.1f low=%.2f mid=%.2f high=%.2f cpu=%.1f\n",
                     d.level, d.db, d.gateDb, d.noiseDb, d.rise, (unsigned)d.attacks, d.attackStrength,
                     d.pitchValid, d.note, d.midi, d.cents, d.confidence, d.velocity,
-                    d.cpu);
+                    d.band[0], d.band[1], d.band[2], d.cpu);
     } else if (line == "adc") {
       printAdc();
     } else if (line == "scope") {
@@ -170,8 +179,13 @@ static void handleSerial() {
     } else if (line == "button down" || line == "button up") {
       ModeButton::simulate(line == "button down");
       Serial.println(line);
+    } else if (line == "tempo") {
+      Serial.printf("tempo valid=%d bpm=%.1f beats=%u\n", tempo.valid(), tempo.bpm(), (unsigned)tempo.beats());
+    } else if (line == "wifi on" || line == "wifi off") {
+      WifiAp::setOn(line == "wifi on");
+      Serial.println(line);
     } else if (line == "wifi") {
-      Serial.printf("wifi \"%s\" password %s\n", WifiAp::SSID,
+      Serial.printf("wifi \"%s\" %s, password %s\n", WifiAp::SSID, WifiAp::isOn() ? "on" : "off",
                     WifiAp::usingDefault() ? WifiAp::DEFAULT_PASS : "changed (wifi reset restores the default)");
     } else if (line.startsWith("wifi password ")) {
       if (WifiAp::setPassword(line.substring(14))) Serial.println(F("password saved, restarting"));
@@ -184,10 +198,19 @@ static void handleSerial() {
       Serial.flush();
       for (;;) delay(1000);   // delay() yields, so only the watchdog notices
     } else if (line.length()) {
-      Serial.println(F("commands: {json} | cfg | presets | preset N | leds | feat | adc | scope | pull up|down|off | adcrestart | hit [N] | button down|up | wifi | wifi password X | wifi reset | wdtest"));
+      Serial.println(F("commands: {json} | cfg | presets | preset N | leds | feat | adc | scope | pull up|down|off | adcrestart | hit [N] | button down|up | tempo | wifi | wifi on|off | wifi password X | wifi reset | wdtest"));
     }
     line = "";
   }
+}
+
+// Firmware upload: the strip fills up in dim blue. loop() does not run until
+// the upload is over, so this is the only thing drawing.
+static void showUpdateProgress(uint8_t percent) {
+  fill_solid(leds, MAX_LED_COUNT, CRGB::Black);
+  fill_solid(leds, max(1, activeLeds * percent / 100), CRGB(0, 40, 160));
+  FastLED.setBrightness(48);
+  FastLED.show();
 }
 
 void setup() {
@@ -207,6 +230,7 @@ void setup() {
   delay(300);
   Serial.println();
   Serial.println(F("== Guitar RGB : guitar input + web control =="));
+  Serial.println(F("Firmware " FW_VERSION));
   Serial.printf("Chip %s rev %d, %d cores @ %u MHz, heap %u\n",
                 ESP.getChipModel(), ESP.getChipRevision(), ESP.getChipCores(),
                 ESP.getCpuFreqMHz(), ESP.getFreeHeap());
@@ -219,14 +243,15 @@ void setup() {
   FastLED.clear(true);
 
   ConfigStore::begin();
+  Presets::begin();
   ModeButton::begin();
   activeLeds = ConfigStore::snapshot().ledCount;
   engine.begin(leds, activeLeds);
 
   WifiAp::begin();
-  if (MDNS.begin(MDNS_NAME)) MDNS.addService("http", "tcp", 80);
 
-  webPortalBegin(leds, MAX_LED_COUNT);
+  webPortalBegin(leds, MAX_LED_COUNT, tempo);
+  FirmwareUpdate::onProgress(showUpdateProgress);
 
   const bool audioOk = AudioInput::begin();
   if (audioOk) {
@@ -241,7 +266,7 @@ void setup() {
   Serial.printf("Wi-Fi AP \"%s\"  password %s\n", WifiAp::SSID,
                 WifiAp::usingDefault() ? WifiAp::DEFAULT_PASS : "(changed)");
   Serial.printf("Open http://%s/  or  http://%s.local/\n",
-                WiFi.softAPIP().toString().c_str(), MDNS_NAME);
+                WiFi.softAPIP().toString().c_str(), WifiAp::MDNS_NAME);
 
   // Steady LED = ready; a failed guitar input keeps the boot blink.
   if (audioOk) StatusLed::setReady();
@@ -256,7 +281,9 @@ void loop() {
   handleSerial();
   ModeButton::loop();
   ConfigStore::loop();   // deferred settings save
-  WifiAp::loop();        // restart after a password change
+  WifiAp::loop();        // automatic switch-off
+  Restart::loop();       // restart after a password change or an update
+  FirmwareUpdate::loop(AudioInput::stats().running);   // confirms a new image once it runs well
 
   const uint32_t now = millis();
   static uint32_t lastFrame = 0;
@@ -264,7 +291,7 @@ void loop() {
 
   if (now - lastFrame >= FRAME_MS) {
     lastFrame = now;
-    const Settings s = ConfigStore::snapshot();
+    Settings s = ConfigStore::snapshot();
 
     // LED count changed on the web page: blank the whole strip and restart
     // the effects (their state is sized to the old length).
@@ -279,7 +306,7 @@ void loop() {
     // for exactly one frame (the refractory period is longer than a frame).
     static uint32_t seenAttacks = 0;
     const AudioDsp::Snapshot d = AudioDsp::snapshot();
-    AudioFeatures audio;
+    AudioFeatures audio = {};
     audio.level          = d.level;
     audio.attackDetected = d.attacks != seenAttacks;
     audio.attackStrength = d.attackStrength;
@@ -288,9 +315,29 @@ void loop() {
     audio.note           = d.note;
     audio.cents          = d.cents;
     audio.pitchVelocity  = d.velocity;
+    audio.low            = d.band[0];
+    audio.mid            = d.band[1];
+    audio.high           = d.band[2];
     seenAttacks = d.attacks;
 
     TestHit::apply(audio, now);
+
+    if (audio.attackDetected) tempo.onset(now);
+    tempo.update(now);
+    audio.tempoValid = tempo.valid();
+    audio.beat       = tempo.beats();
+
+    // Nothing played for a while: a calm ambient effect until the next note.
+    // Only stands in for effects that need audio. Choosing another effect also
+    // counts as activity, so that the choice shows.
+    static uint8_t lastMode = 255;
+    const bool active = audio.level > 0.0f || audio.attackDetected || s.mode != lastMode;
+    lastMode = s.mode;
+    if (silence.update(now, active, s.idleSec * 1000UL) && !isAmbient(s.mode)) {
+      s.mode  = s.idleMode;
+      s.speed = 25;
+      s.trail = 70;
+    }
 
     const bool tunerActive = TunerMode::active();
     if (tunerActive) engine.renderTuner(s, now, audio);

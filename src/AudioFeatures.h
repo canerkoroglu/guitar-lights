@@ -16,4 +16,7 @@ struct AudioFeatures {
   int   note;            // steady note with hysteresis (use for colors), -1 if none
   float cents;           // measured pitch offset from the steady note
   float pitchVelocity;   // semitones per second, + rising / - falling
+  float low, mid, high;  // 0..1 level per frequency band (lib/dsp BandAnalyzer)
+  bool  tempoValid;      // the picks follow a steady beat (lib/dsp TempoTracker)
+  uint32_t beat;         // increments on every beat
 };

@@ -5,6 +5,7 @@
  *   EnvelopeDetector -> dB -> 0..1 level           Phase 2
  *   NoiseFloor       -> automatic noise gate
  *   AttackDetector   -> attack events              Phase 3
+ *   BandAnalyzer     -> low / mid / high levels       Phase 6
  *   PitchDetector    -> YIN estimate every 16 ms   Phase 4
  *   PitchTracker     -> steady note, cents, hold   Phase 4
  *
@@ -19,6 +20,7 @@
 #include "EnvelopeDetector.h"
 #include "NoiseFloor.h"
 #include "AttackDetector.h"
+#include "BandAnalyzer.h"
 #include "PitchDetector.h"
 #include "PitchTracker.h"
 
@@ -37,6 +39,7 @@ struct AnalyzerOutput {
   float      noiseDb = 0.0f;       // NoiseFloor estimate, kept up to date in both modes
   uint32_t   attacks = 0;          // increments once per attack
   float      attackStrength = 0.0f;
+  float      band[BandAnalyzer::BANDS] = {};   // low, mid, high: 0..1
   PitchState pitch;
   float      velocity = 0.0f;      // semitones per second of pitch.midi
 };
@@ -66,6 +69,7 @@ private:
   NoiseFloor       noise_;
   uint32_t         hopsSinceAttack_ = 0;
   AttackDetector   att_;
+  BandAnalyzer     bands_;
   PitchDetector    yin_;
   PitchTracker     tracker_;
 
