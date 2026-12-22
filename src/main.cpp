@@ -1,11 +1,11 @@
 /*
  * Guitar Reactive RGB LED System — Seeed XIAO ESP32S3 (or ESP32-WROOM-32 DevKit)
  * ------------------------------------------------------------------
- * Current stage: Phase 1 analog guitar input (+ Phase 0 LEDs, Wi-Fi portal).
+ * Guitar input, level / attack / pitch analysis, LED effects, Wi-Fi control page.
  *
  * Boot:
  *   1. Load settings from NVS (or defaults).
- *   2. Start Wi-Fi access point "GuitarRGB" and the web control page.
+ *   2. Start Wi-Fi access point "GuitarRGB" (WifiAp.h) and the web control page.
  *
  * Connect a phone/laptop to the "GuitarRGB" Wi-Fi network, then open
  * http://192.168.4.1/  (or http://guitar.local/ on macOS/iOS).
@@ -27,6 +27,9 @@
  *   hit [N] synthetic pick on MIDI note N (default 52 = E3), ringing for
  *           1 s: tries the audio effects without a guitar (TestHit.h)
  *   button down|up  simulate the mode button (ModeButton.h)
+ *   wifi    print the access point name and whether the password is the default;
+ *           wifi password X  change it;  wifi reset  back to the default
+ *           (both restart the board)
  *   wdtest  stall loop() to test the watchdog: the chip restarts after
  *           WDT_TIMEOUT_S and the next boot reports reset reason task_wdt
  *
@@ -64,6 +67,7 @@
 #include "ResetReason.h"
 #include "ModeButton.h"
 #include "TestHit.h"
+#include "WifiAp.h"
 
 // ---- Hardware ----
 #if CONFIG_IDF_TARGET_ESP32S3
@@ -76,9 +80,6 @@ static constexpr uint8_t  LED_DATA_PIN = 18;   // GPIO18 -> WS2812B DIN
 #define LED_TYPE     WS2812B
 #define COLOR_ORDER  GRB
 
-// ---- Wi-Fi access point (password must be >= 8 characters) ----
-static const char* AP_SSID   = "GuitarRGB";
-static const char* AP_PASS   = "guitarled";
 static const char* MDNS_NAME = "guitar";       // http://guitar.local/
 
 static constexpr uint32_t FRAME_MS     = 16;   // ~60 FPS
@@ -169,12 +170,21 @@ static void handleSerial() {
     } else if (line == "button down" || line == "button up") {
       ModeButton::simulate(line == "button down");
       Serial.println(line);
+    } else if (line == "wifi") {
+      Serial.printf("wifi \"%s\" password %s\n", WifiAp::SSID,
+                    WifiAp::usingDefault() ? WifiAp::DEFAULT_PASS : "changed (wifi reset restores the default)");
+    } else if (line.startsWith("wifi password ")) {
+      if (WifiAp::setPassword(line.substring(14))) Serial.println(F("password saved, restarting"));
+      else Serial.println(F("error not saved: use 8-63 characters, no accented letters"));
+    } else if (line == "wifi reset") {
+      if (WifiAp::resetPassword()) Serial.printf("password is \"%s\" again, restarting\n", WifiAp::DEFAULT_PASS);
+      else                         Serial.println(F("error not saved"));
     } else if (line == "wdtest") {
       Serial.printf("stalling loop(); the watchdog restarts the chip in %u s\n", (unsigned)WDT_TIMEOUT_S);
       Serial.flush();
       for (;;) delay(1000);   // delay() yields, so only the watchdog notices
     } else if (line.length()) {
-      Serial.println(F("commands: {json} | cfg | presets | preset N | leds | feat | adc | scope | pull up|down|off | adcrestart | hit [N] | button down|up | wdtest"));
+      Serial.println(F("commands: {json} | cfg | presets | preset N | leds | feat | adc | scope | pull up|down|off | adcrestart | hit [N] | button down|up | wifi | wifi password X | wifi reset | wdtest"));
     }
     line = "";
   }
@@ -196,7 +206,7 @@ void setup() {
   Serial.begin(115200);
   delay(300);
   Serial.println();
-  Serial.println(F("== Guitar RGB : Phase 1 guitar input + web control =="));
+  Serial.println(F("== Guitar RGB : guitar input + web control =="));
   Serial.printf("Chip %s rev %d, %d cores @ %u MHz, heap %u\n",
                 ESP.getChipModel(), ESP.getChipRevision(), ESP.getChipCores(),
                 ESP.getCpuFreqMHz(), ESP.getFreeHeap());
@@ -213,8 +223,7 @@ void setup() {
   activeLeds = ConfigStore::snapshot().ledCount;
   engine.begin(leds, activeLeds);
 
-  WiFi.mode(WIFI_AP);
-  WiFi.softAP(AP_SSID, AP_PASS);
+  WifiAp::begin();
   if (MDNS.begin(MDNS_NAME)) MDNS.addService("http", "tcp", 80);
 
   webPortalBegin(leds, MAX_LED_COUNT);
@@ -229,7 +238,8 @@ void setup() {
   Serial.println(F("LED data: " LED_PIN_LABEL));
   Serial.println(F("Mode button: " MODE_BUTTON_PIN_LABEL " to GND"));
 
-  Serial.printf("Wi-Fi AP \"%s\"  password \"%s\"\n", AP_SSID, AP_PASS);
+  Serial.printf("Wi-Fi AP \"%s\"  password %s\n", WifiAp::SSID,
+                WifiAp::usingDefault() ? WifiAp::DEFAULT_PASS : "(changed)");
   Serial.printf("Open http://%s/  or  http://%s.local/\n",
                 WiFi.softAPIP().toString().c_str(), MDNS_NAME);
 
@@ -246,6 +256,7 @@ void loop() {
   handleSerial();
   ModeButton::loop();
   ConfigStore::loop();   // deferred settings save
+  WifiAp::loop();        // restart after a password change
 
   const uint32_t now = millis();
   static uint32_t lastFrame = 0;

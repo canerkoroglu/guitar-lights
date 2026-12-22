@@ -860,7 +860,7 @@ The effect layer should consume features.
 
 XIAO pin positions, USB-C at the top and the components facing you: the left edge is D0–D6 from the top; the right edge is 5V, GND, 3V3, D10, D9, D8, D7 from the top. The guitar input (D0) and the LED data (D10) are on opposite edges, and the buffer's 3V3/GND and the LED GND are on the same edge as D10.
 
-The perfboard and PCB drawings in `hardware/` still label the buffer output terminal `GPIO34`; on the XIAO it goes to D0.
+The drawings in `hardware/` label the buffer output for the XIAO (`D0`, or `OUT` on the PCBs); on the DevKit it goes to GPIO34.
 
 Pin choices on the XIAO:
 
@@ -883,9 +883,11 @@ The ESP32 runs its own Wi-Fi access point and serves a control page. No router o
 
 ```text
 Wi-Fi network : GuitarRGB
-Password      : guitarled
+Password      : guitarled   (default; change it on the page)
 URL           : http://192.168.4.1/   (or http://guitar.local/ on macOS/iOS)
 ```
+
+**Change the default password**: it is published here, so anyone nearby could control the LEDs. Open the **Wi-Fi password** card, type a new one (8-63 characters, no accented letters) and press **Change**. The board saves it and restarts, and every device has to join `GuitarRGB` again with the new password. **Reset defaults** does not change it, and `GET /api/config` does not contain it. If you forget it, connect USB and send `wifi reset` over serial: the password is `guitarled` again. The firmware side is `src/WifiAp.cpp`.
 
 The page shows a live preview of the LEDs and controls power, brightness, **current limit**, **LED count**, effect, speed, trail length, static color, a **note → color** table (12 pitch classes, C to B, any octave), and the **pitch → position** range (lowest/highest note on the strip, plus a reverse switch for how the strip is mounted). Mappings are per single note, not per chord, because chord recognition is out of scope.
 
@@ -937,6 +939,10 @@ Notes:
 - The page dims the Speed, Trail and Static color rows when the selected effect does not use them.
 - Pitch direction caps band speed so a note jump does not alias into backwards motion, and ignores pitch changes under 1.5 semitones/s so vibrato does not read as movement.
 - Fire's cooling and sparking ranges were tuned for 16 LEDs by simulating the heat model: Fire2012's defaults (made for ~30 LEDs) flood a short strip with heat at high level.
+
+## Tuner
+
+Switch on **Tuner on the LEDs** in the Tuner card and play one string. The card shows the note, the cents and a needle. On the strip the two center LEDs turn green when the note is within 3 cents; otherwise a dot shows how far off it is (amber when close, red when further), and both end LEDs show the note's color. The tuner replaces the current effect while it is on, also with the LEDs switched off, and is off again after a restart.
 
 ## Presets
 
@@ -991,10 +997,12 @@ API (JSON):
 GET  /api/config   current settings
 POST /api/config   partial or full update, applied live
 POST /api/reset    restore defaults
-GET  /api/leds     {"leds": [...], "level", "db", "gate", "rise", "attacks", "note", "cents", "conf"}: LED colors (LED 0 first), audio level, noise gate in use and pitch
+GET  /api/leds     {"leds": [...], "level", "db", "gate", "rise", "attacks", "note", "cents", "conf", "tuner"}: LED colors (LED 0 first), audio level, noise gate in use, pitch and whether the tuner is on
+POST /api/tuner?on=1    tuner on the LEDs on (1) or off (0)
+POST /api/wifi     {"password": "..."}: save a new Wi-Fi password and restart the board
 POST /api/hit      synthetic hard pick on a random note in the pitch range, returns {"midi"}
 GET  /api/adc      guitar input stats + latest 512 samples
-GET  /api/system   {"reset", "abnormal", "up", "heap", "minHeap"}: last restart reason, uptime (s), free heap now and lowest (bytes)
+GET  /api/system   {"reset", "abnormal", "up", "heap", "minHeap", "defaultPass"}: last restart reason, uptime (s), free heap now and lowest (bytes), whether the Wi-Fi password is still the default
 POST /api/calibrate   start noise-floor calibration (requires a live ADC)
 GET  /api/calibrate   calibration progress/result
 GET  /api/presets  {"presets": ["Classic VU", ...]}
@@ -1024,6 +1032,9 @@ hit [N]  synthetic hard pick on MIDI note N (default 52 = E3), ringing for 1 s,
          to try audio effects without a guitar
 button down|up  simulate the mode button: down switches the pin's pull-up to a
          pull-down so it reads like a pressed button
+wifi     access point name and whether the password is the default
+wifi password X  change the Wi-Fi password to X, then restart
+wifi reset  back to the default password, then restart
 wdtest   stall loop() to test the watchdog: the board restarts after 8 s and the
          next boot reports reset reason task_wdt
 ```
@@ -1038,7 +1049,7 @@ Firmware notes:
 - On the XIAO ESP32S3, guitar input uses the ADC digital controller with DMA (the S3 has no I2S ADC mode), so sample timing is set by hardware. Measured on the XIAO:
   - Oversampling: the ADC runs at ~80.6 kHz and each group of 5 results is averaged, giving ~16.13 kHz. Averaging N samples lowers the ADC's own (white) noise by 10·log10(N) dB. Measured with the guitar connected and the strings quiet: raw input noise -46.1 dB RMS with pairs at 32 kHz (as on the DevKit), -50.3 dB with groups of 4 at 64 kHz, -51.8 dB with groups of 5. The S3 maximum is 83.3 kHz, so 5 is the most that keeps ~16 kHz.
   - The true output rate is ~16.13 kHz: the digital controller clock is 2.5 MHz and the driver rounds the interval down, so 80000 requested gives 2.5 MHz / 31 = 80645 Hz, divided by 5 = 16129 Hz (measured 16127–16128 Hz).
-  - Each DMA result is 4 bytes carrying the ADC unit and channel; results from any other channel are dropped. A pair can straddle two reads, so a pending half-pair is carried over.
+  - Each DMA result is 4 bytes carrying the ADC unit and channel; results from any other channel are dropped. A group of 5 can straddle two reads, so a partial group is carried over.
   - The S3 ADC saturates at ~3.15 V (internal pull-up reads raw 4095). Around the 1.65 V bias that gives ~1.45 V of upward swing instead of ~0.8 V on the DevKit. Full scale is that swing, so the same signal reads a few dB lower than on the DevKit: run **Calibrate** again after switching boards.
   - With no input connected the pin reads 0 V.
 - The XIAO's serial port is its native USB. Its TX timeout is 0 with a 4 KB TX buffer: with a host attached but no terminal open, output is dropped instead of stalling `loop()` for 100 ms per print.
@@ -1384,13 +1395,11 @@ These are targets, not absolute requirements. Optimize based on measured behavio
 Possible future additions:
 
 - Bluetooth configuration
-- Wi-Fi configuration page
 - Mobile app
 - OTA firmware update
-- Saving your own presets (15 built-in presets exist, see Presets)
-- User-defined color palettes
+- Saving your own presets (24 built-in presets exist, see Presets)
+- Saving several note color palettes (one can be edited on the page)
 - MIDI output
-- Tuner mode
 - Metronome synchronization
 - Battery level display
 - Accelerometer/IMU for motion-reactive effects

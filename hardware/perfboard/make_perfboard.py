@@ -26,7 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 LAYOUTS = {
     # Smallest: 9 x 9 holes (22.9 x 22.9 mm). Same terminal order as the
-    # user's drawing (J2 GPIO34/GTIP/Sleeve, J1 GND/VCC on the bottom edge);
+    # user's drawing (J2 OUT/GTIP/Sleeve, J1 GND/VCC on the bottom edge);
     # the 5.08 mm terminals overhang the board edge by ~1.3 mm on each side.
     # For two-lead parts the first listed hole carries the body (standing
     # resistor body, '+' of the elko).
@@ -47,7 +47,7 @@ LAYOUTS = {
             "C4": ("10µF", "elko", [(1, (6, 6), "VBIAS"), (2, (5, 6), "GND")]),
         },
         pads={
-            "OUT": ((1, 9), "OUT", "GPIO34"),
+            "OUT": ((1, 9), "OUT", "D0"),
             "TIP": ((3, 9), "TIP", "GTIP"),
             "SLV": ((5, 9), "GND", "Sleeve"),
             "GND": ((7, 9), "GND", "GND"),
@@ -84,7 +84,7 @@ LAYOUTS = {
     # 20 x 80 mm strip board: 6 x 28 holes, columns f..a and rows 28..1 as
     # printed on the board (photo orientation: 'a' next to the row numbers,
     # row 28 at the top). Uses rows 28..12; J1 (GND/VCC) faces out of the
-    # row-28 end, J2 (GPIO34/GTIP/Sleeve) faces toward row 1. The 3-way J2
+    # row-28 end, J2 (OUT/GTIP/Sleeve) faces toward row 1. The 3-way J2
     # spans the full 15.2 mm, the board is 20 mm wide, so nothing overhangs.
     "strip": dict(
         cols=6, rows=28, bodies=True,
@@ -107,7 +107,7 @@ LAYOUTS = {
         pads={
             "GND": ((4, 1), "GND", "GND"),
             "3V3": ((6, 1), "3V3", "VCC"),
-            "OUT": ((1, 17), "OUT", "GPIO34"),
+            "OUT": ((1, 17), "OUT", "D0"),
             "TIP": ((3, 17), "TIP", "GTIP"),
             "SLV": ((5, 17), "GND", "Sleeve"),
         },
@@ -156,7 +156,7 @@ LAYOUTS = {
             "SLV": ((4, 12), "GND", "Sleeve"),
             "GND": ((7, 12), "GND", "GND"),
             "3V3": ((9, 12), "3V3", "3V3"),
-            "OUT": ((11, 12), "OUT", "GPIO34"),
+            "OUT": ((11, 12), "OUT", "D0"),
         },
         terminals=[("J1", ["TIP", "SLV"]), ("J2", ["GND", "3V3", "OUT"])],
         wires=[
@@ -197,7 +197,7 @@ LAYOUTS = {
             "C4": ("10µF", "elko", [(1, (8, 9), "VBIAS"), (2, (9, 9), "GND")]),
         },
         pads={  # name: (hole, net, description)
-            "OUT": ((2, 12), "OUT", "GPIO34"),
+            "OUT": ((2, 12), "OUT", "D0"),
             "TIP": ((4, 12), "TIP", "GTIP"),
             "SLV": ((6, 12), "GND", "Sleeve"),
             "GND": ((9, 12), "GND", "GND"),
@@ -270,7 +270,7 @@ EXPECTED = {
 
 COLOR = {"GND": "#222222", "3V3": "#d63a3a", "VBIAS": "#8a5cd6", "OUT": "#1f9d55",
          "OUTA": "#2f7fd6", "INP": "#2f7fd6", "NIN": "#2f7fd6", "TIP": "#e07b1a", "NB": "#8a5cd6"}
-NET_TR = {"GND": "GND", "3V3": "3.3V", "VBIAS": "VBIAS 1.65V", "OUT": "GPIO34 çıkışı",
+NET_TR = {"GND": "GND", "3V3": "3.3V", "VBIAS": "VBIAS 1.65V", "OUT": "Çıkış → D0",
           "OUTA": "Ses sinyali", "TIP": "Gitar girişi"}
 
 def hole_name(L, h):

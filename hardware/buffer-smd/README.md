@@ -25,7 +25,7 @@ Solder pads (0.9 mm holes, labels on the bottom silkscreen):
 |---|---|
 | TIP | Guitar jack tip |
 | GND (left) | Guitar jack sleeve |
-| OUT | ESP32 GPIO34 |
+| OUT | XIAO D0 (DevKit: GPIO34) |
 | 3V3 | ESP32 3V3 |
 | GND (right) | ESP32 GND |
 

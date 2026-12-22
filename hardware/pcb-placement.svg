@@ -84,7 +84,7 @@
   <rect x="740" y="285" width="66" height="128" rx="5" class="terminal"/>
   <circle cx="773" cy="310" r="9" class="pin"/><circle cx="773" cy="345" r="9" class="pin"/><circle cx="773" cy="380" r="9" class="pin"/>
   <text x="744" y="438" class="label">J2</text>
-  <text x="734" y="460" class="tiny">3V3</text><text x="765" y="460" class="tiny">GND</text><text x="795" y="460" class="tiny">GPIO34</text>
+  <text x="734" y="460" class="tiny">3V3</text><text x="765" y="460" class="tiny">GND</text><text x="795" y="460" class="tiny">D0</text>
   <circle cx="708" cy="505" r="9" class="tp"/><text x="693" y="532" class="tiny">TP*</text>
 
   <!-- Indicative signal route and ground return -->
@@ -99,10 +99,10 @@
   <circle cx="915" cy="310" r="5" fill="#c47a25"/><text x="932" y="306" class="small">MCP6022 merkezde;</text><text x="932" y="324" class="small">geri besleme kısa.</text>
   <circle cx="915" cy="358" r="5" fill="#c47a25"/><text x="932" y="354" class="small">U1B: pin 5 = VBIAS_RAW;</text><text x="932" y="372" class="small">pin 6 = pin 7 geri besleme.</text>
   <circle cx="915" cy="406" r="5" fill="#c47a25"/><text x="932" y="402" class="small">Pin 7 ayrı VBIAS_BUF çıkışı.</text><text x="932" y="420" class="small">C3 10µF yalnızca RAW hattında.</text>
-  <circle cx="915" cy="454" r="5" fill="#c47a25"/><text x="932" y="450" class="small">ADC filtresi: 1k + 22nF,</text><text x="932" y="468" class="small">GPIO34 çıkışının yanında.</text>
+  <circle cx="915" cy="454" r="5" fill="#c47a25"/><text x="932" y="450" class="small">ADC filtresi: 1k + 22nF,</text><text x="932" y="468" class="small">D0 çıkışının yanında.</text>
   <circle cx="915" cy="502" r="5" fill="#d6534b"/><text x="932" y="498" class="small">Test pad locations are illustrative only</text><text x="932" y="516" class="small">Final positions belong in the routed CAD layout</text>
   <rect x="910" y="550" width="225" height="55" rx="7" fill="#fff5df" stroke="#e0bd71"/>
   <text x="925" y="574" class="small" font-weight="700">Yerleşim önerisidir, Gerber değildir.</text>
   <text x="925" y="592" class="tiny">Net/iz şeması için pcb-plan.md'ye bak.</text>
-  <text x="48" y="710" class="sub">MCP6022 devresi · 3.3 V · ESP32 ADC GPIO34 · ayak izleri/hatlar doğrulanmadan üretime gönderilmemeli</text>
+  <text x="48" y="710" class="sub">MCP6022 devresi · 3.3 V · ADC: XIAO D0 (DevKit GPIO34) · ayak izleri/hatlar doğrulanmadan üretime gönderilmemeli</text>
 </svg>

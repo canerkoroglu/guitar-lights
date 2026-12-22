@@ -40,7 +40,7 @@ PAGES = {
         steps=[
             "Kartı fotoğraftaki gibi tut: a sütunu sağda (sıra numaralarının yanında), 28. sıra üstte. "
             "Buradaki delik adları (ör. e25) kartın üstünde yazanlarla aynı.",
-            "Önce alttaki köprüleri çek. En uzunları: c28–c12 GND, f20–f12 GPIO34, a28–a20 3,3 V.",
+            "Önce alttaki köprüleri çek. En uzunları: c28–c12 GND, f20–f12 D0 çıkışı, a28–a20 3,3 V.",
             "U1: çentik 28. sıraya bakar, pin 1 = e25. Soket kullanırsan kart aynı kalır.",
             "Dik dirençler: gövde tablodaki ilk delikte, öbür bacak üstten kıvrılır. "
             "R2 (d20) ve R3 (c17) birer GND telinin üstünden atlar.",
@@ -176,7 +176,7 @@ ol { padding-left: 18px; margin: 0; } li { margin: 3px 0; }
 <script>
 const D = %DATA%;
 const PITCH = 2.54, T = 1.6;
-const NET_TR = {GND:"GND", "3V3":"VCC 3,3 V", VBIAS:"VBIAS", OUT:"GPIO34", OUTA:"OUT A", INP:"+IN A", NIN:"Giriş düğümü", TIP:"Gitar ucu", NB:"B tamponu"};
+const NET_TR = {GND:"GND", "3V3":"VCC 3,3 V", VBIAS:"VBIAS", OUT:"Çıkış → D0", OUTA:"OUT A", INP:"+IN A", NIN:"Giriş düğümü", TIP:"Gitar ucu", NB:"B tamponu"};
 const hx = c => (c - (D.cols + 1) / 2) * PITCH;
 const hz = r => (r - (D.rows + 1) / 2) * PITCH;
 const V = (c, r, y) => new THREE.Vector3(hx(c), y, hz(r));

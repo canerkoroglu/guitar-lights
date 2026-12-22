@@ -25,7 +25,7 @@ they solder like the other pads.
 | C4 | 10µF | radial electrolytic, 2.5 mm pitch, + toward the + mark |
 
 Wire pads (1.0 mm holes): TIP and GND on the left go to the guitar jack;
-OUT → ESP32 GPIO34, 3V3 → ESP32 3V3, GND → ESP32 GND on the right.
+OUT → XIAO D0 (DevKit: GPIO34), 3V3 → ESP32 3V3, GND → ESP32 GND on the right.
 
 Before connecting the ESP32: no short between 3V3 and GND; with 3.3 V applied,
 pin 8 ≈ 3.3 V, pin 5 and OUT ≈ 1.65 V.

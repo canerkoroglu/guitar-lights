@@ -338,7 +338,7 @@
 <circle cx="286" cy="86" r="10" fill="#cfd6dc" stroke="#d63a3a" stroke-width="3"/>
 <text x="286" y="71" font-size="11" font-weight="bold" fill="#d63a3a" text-anchor="middle" stroke="#fff" stroke-width="3" paint-order="stroke">VCC</text>
 <circle cx="86" cy="726" r="10" fill="#cfd6dc" stroke="#1f9d55" stroke-width="3"/>
-<text x="86" y="711" font-size="11" font-weight="bold" fill="#1f9d55" text-anchor="middle" stroke="#fff" stroke-width="3" paint-order="stroke">GPIO34</text>
+<text x="86" y="711" font-size="11" font-weight="bold" fill="#1f9d55" text-anchor="middle" stroke="#fff" stroke-width="3" paint-order="stroke">D0</text>
 <circle cx="166" cy="726" r="10" fill="#cfd6dc" stroke="#e07b1a" stroke-width="3"/>
 <text x="166" y="711" font-size="11" font-weight="bold" fill="#e07b1a" text-anchor="middle" stroke="#fff" stroke-width="3" paint-order="stroke">GTIP</text>
 <circle cx="246" cy="726" r="10" fill="#cfd6dc" stroke="#222222" stroke-width="3"/>
@@ -361,9 +361,9 @@
 <line x1="190" y1="1299" x2="212" y2="1299" stroke="#8a5cd6" stroke-width="5"/>
 <text x="218" y="1299" font-size="12" fill="#222" dominant-baseline="central">VBIAS 1.65V</text>
 <line x1="319" y1="1299" x2="341" y2="1299" stroke="#1f9d55" stroke-width="5"/>
-<text x="347" y="1299" font-size="12" fill="#222" dominant-baseline="central">GPIO34 çıkışı</text>
-<line x1="462" y1="1299" x2="484" y2="1299" stroke="#2f7fd6" stroke-width="5"/>
-<text x="490" y="1299" font-size="12" fill="#222" dominant-baseline="central">Ses sinyali</text>
+<text x="347" y="1299" font-size="12" fill="#222" dominant-baseline="central">Çıkış → D0</text>
+<line x1="440" y1="1299" x2="462" y2="1299" stroke="#2f7fd6" stroke-width="5"/>
+<text x="468" y="1299" font-size="12" fill="#222" dominant-baseline="central">Ses sinyali</text>
 <line x1="46" y1="1321" x2="68" y2="1321" stroke="#e07b1a" stroke-width="5"/>
 <text x="74" y="1321" font-size="12" fill="#222" dominant-baseline="central">Gitar girişi</text>
 <text x="46" y="1345" font-size="12" fill="#444">Kesikli çizgiler alttaki tellerdir.</text>

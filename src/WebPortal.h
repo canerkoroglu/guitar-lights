@@ -13,7 +13,9 @@
  *   GET  /api/adc     -> guitar input stats + latest 512 raw samples
  *   POST /api/hit     -> synthetic pick on a random note in the pitch range (TestHit.h)
  *   GET  /api/system  -> {"reset" (ResetReason.h key), "abnormal", "up" (s),
- *                         "heap", "minHeap" (bytes)}
+ *                         "heap", "minHeap" (bytes), "defaultPass"}
+ *   POST /api/tuner?on=1|0 -> tuner on the LEDs on/off
+ *   POST /api/wifi    -> {"password": "..."}: save a new Wi-Fi password, restart
  */
 #pragma once
 #include <FastLED.h>

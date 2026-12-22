@@ -298,7 +298,7 @@
 <circle cx="406" cy="526" r="10" fill="#cfd6dc" stroke="#d63a3a" stroke-width="3"/>
 <text x="406" y="511" font-size="11" font-weight="bold" fill="#d63a3a" text-anchor="middle" stroke="#fff" stroke-width="3" paint-order="stroke">3V3</text>
 <circle cx="486" cy="526" r="10" fill="#cfd6dc" stroke="#1f9d55" stroke-width="3"/>
-<text x="486" y="511" font-size="11" font-weight="bold" fill="#1f9d55" text-anchor="middle" stroke="#fff" stroke-width="3" paint-order="stroke">GPIO34</text>
+<text x="486" y="511" font-size="11" font-weight="bold" fill="#1f9d55" text-anchor="middle" stroke="#fff" stroke-width="3" paint-order="stroke">D0</text>
 <text x="590" y="72" font-size="13" font-weight="bold" fill="#222">Parça  Değer   Delikler</text>
 <text x="590" y="94" font-size="12" fill="#222">C1     100nF   7,2 7,4</text>
 <text x="590" y="116" font-size="12" fill="#222">C2     22nF    10,10 8,10</text>
@@ -317,10 +317,10 @@
 <line x1="190" y1="636" x2="212" y2="636" stroke="#8a5cd6" stroke-width="5"/>
 <text x="218" y="636" font-size="12" fill="#222" dominant-baseline="central">VBIAS 1.65V</text>
 <line x1="319" y1="636" x2="341" y2="636" stroke="#1f9d55" stroke-width="5"/>
-<text x="347" y="636" font-size="12" fill="#222" dominant-baseline="central">GPIO34 çıkışı</text>
-<line x1="462" y1="636" x2="484" y2="636" stroke="#2f7fd6" stroke-width="5"/>
-<text x="490" y="636" font-size="12" fill="#222" dominant-baseline="central">Ses sinyali</text>
-<line x1="591" y1="636" x2="613" y2="636" stroke="#e07b1a" stroke-width="5"/>
-<text x="619" y="636" font-size="12" fill="#222" dominant-baseline="central">Gitar girişi</text>
+<text x="347" y="636" font-size="12" fill="#222" dominant-baseline="central">Çıkış → D0</text>
+<line x1="440" y1="636" x2="462" y2="636" stroke="#2f7fd6" stroke-width="5"/>
+<text x="468" y="636" font-size="12" fill="#222" dominant-baseline="central">Ses sinyali</text>
+<line x1="568" y1="636" x2="590" y2="636" stroke="#e07b1a" stroke-width="5"/>
+<text x="596" y="636" font-size="12" fill="#222" dominant-baseline="central">Gitar girişi</text>
 <text x="46" y="660" font-size="12" fill="#444">Kesikli çizgiler alttaki tellerdir.</text>
 </svg>

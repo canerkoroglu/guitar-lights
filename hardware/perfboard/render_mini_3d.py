@@ -99,7 +99,7 @@ svg += [line((x1,y1-1),(cx-9,cy-27),"#bbb",2.5), line((x2,y2-1),(cx+9,cy-27),"#b
         f'<text x="{cx}" y="{cy-46}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">C4</text>']
 
 # Screw terminals at the lower edge: J2 = ESP32/guitar signals, J1 = power.
-for ref, first, last, labels in [("J2",2,6,["GPIO34","GTIP","Sleeve"]),("J1",9,11,["GND","3V3"])]:
+for ref, first, last, labels in [("J2",2,6,["D0","GTIP","Sleeve"]),("J1",9,11,["GND","3V3"])]:
     a=p(first,11.55); b=p(last,12.45)
     corners_t=[(a[0]-12,a[1]-7),(b[0]+12,b[1]-7),(b[0]+12,b[1]+31),(a[0]-12,a[1]+31)]
     svg += [polygon([(x,y-30) for x,y in corners_t],"#23875f","#14553b",2),
@@ -118,7 +118,7 @@ svg += [
     '<text x="1160" y="195" font-size="22" font-weight="700" fill="#14202e">Montaj notları</text>',
     '<text x="1160" y="236" font-size="15" fill="#334155">1. DIP-8 çentiği yukarı, pin 1 nokta yanında.</text>',
     '<text x="1160" y="264" font-size="15" fill="#334155">2. C4 (+) ucu VBIAS düğümüne.</text>',
-    '<text x="1160" y="292" font-size="15" fill="#334155">3. J2: GPIO34 / GTIP / Sleeve.</text>',
+    '<text x="1160" y="292" font-size="15" fill="#334155">3. J2: D0 (DevKit: GPIO34) / GTIP / Sleeve.</text>',
     '<text x="1160" y="320" font-size="15" fill="#334155">4. J1: GND / 3V3.</text>',
     '<text x="1160" y="365" font-size="18" font-weight="700" fill="#14202e">Parça listesi</text>',
     '<text x="1160" y="394" font-size="15" fill="#334155">R1 1 kΩ · R2 100 kΩ · R3 2,2 MΩ</text>',
@@ -133,7 +133,7 @@ svg += [
     '<text x="1160" y="676" font-size="14" fill="#7b4b18">Kesin kablolama için ayrı 2B üst/alt planı kullan.</text>',
 ]
 
-legend=[("GND","#222222"),("3V3","#d63a3a"),("VBIAS","#8a5cd6"),("GPIO34","#1f9d55"),("Signal","#2f7fd6"),("GTIP","#e07b1a")]
+legend=[("GND","#222222"),("3V3","#d63a3a"),("VBIAS","#8a5cd6"),("D0","#1f9d55"),("Signal","#2f7fd6"),("GTIP","#e07b1a")]
 for i,(label,color) in enumerate(legend):
     x=65+i*245
     svg += [f'<line x1="{x}" y1="870" x2="{x+38}" y2="870" stroke="{color}" stroke-width="7" stroke-linecap="round"/>',
