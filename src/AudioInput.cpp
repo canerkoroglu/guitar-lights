@@ -41,10 +41,18 @@ namespace {
 
 constexpr size_t         DMA_LEN   = 512;              // raw samples per read (6.3 ms S3, 16 ms ESP32)
 constexpr uint32_t       WINDOW_US = 250000;           // statistics window
-// Data arrives every ~6 ms (S3) or 16 ms (ESP32 I2S). Three failed reads in a
-// row restart the ADC, so a stalled DMA costs ~0.3 s of audio.
-constexpr uint32_t       READ_TIMEOUT_MS = 100;
+// Failed reads in a row restart the ADC. On the S3 a flash write (saving
+// settings) sometimes stalls it for good: both cores stop for longer than the
+// ~16 ms the driver's DMA buffers hold. Data normally arrives every ~3 ms, so
+// 40 ms without any is a stall. The first timeout may only be the write itself,
+// the second cannot, so a stall costs ~0.1 s of audio.
+#if CONFIG_IDF_TARGET_ESP32S3
+constexpr uint32_t       READ_TIMEOUT_MS = 40;
+constexpr uint8_t        RECOVERY_ERRORS = 2;
+#else
+constexpr uint32_t       READ_TIMEOUT_MS = 100;        // data every 16 ms; ~0.3 s
 constexpr uint8_t        RECOVERY_ERRORS = 3;
+#endif
 constexpr uint16_t       ADC_RAIL_MARGIN = 8;
 constexpr float          DC_POLE   = 0.995f;           // DC blocker, ~13 Hz corner at 16 kHz
 constexpr float          ZC_HYST   = 12.0f;            // raw LSB hysteresis for zero crossings
