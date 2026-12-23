@@ -8,7 +8,7 @@
 #include <Arduino.h>
 
 // Effect modes. Saved settings store the number, so append new modes at the
-// end. Keep in sync with the <select> in WebPortal.cpp and the switch() in
+// end. Keep in sync with MODES, DESC, USES and GROUPS in WebPortal.cpp and the switch() in
 // EffectEngine.cpp.
 enum EffectMode : uint8_t {
   // Ambient: no audio needed
@@ -44,13 +44,28 @@ enum EffectMode : uint8_t {
   MODE_BANDS,          // 26 whole strip (readme Effect 6)
   MODE_TONE_COLOR,     // 27 whole strip
   MODE_BEAT,           // 28 whole strip, in time with the picks (TempoTracker)
+  MODE_WIPE,           // 29 ambient
+  MODE_THEATER,        // 30 ambient
+  MODE_BALLS,          // 31 ambient
+  MODE_METEOR,         // 32 ambient
+  MODE_JUGGLE,         // 33 ambient
+  MODE_PLASMA,         // 34 ambient
+  MODE_CONFETTI,       // 35 ambient
+  MODE_CANDLE,         // 36 ambient
+  MODE_FIREWORK_SHOW,  // 37 ambient: fireworks by themselves
+  MODE_FIREWORKS,      // 38 a firework per pick
+  MODE_LIGHTNING,      // 39 per pick
+  MODE_PAINT,          // 40 per pick
+  MODE_SOUND_WAVE,     // 41 loudness
+  MODE_LOUD_RAINBOW,   // 42 loudness
   MODE_COUNT
 };
 
 // Effects that need no audio: the ones offered as the silence effect.
 constexpr bool isAmbient(uint8_t mode) {
   return mode <= MODE_BREATHING || (mode >= MODE_TWINKLE && mode <= MODE_LAVA) ||
-         mode == MODE_POLICE || mode == MODE_AURORA;
+         mode == MODE_POLICE || mode == MODE_AURORA ||
+         (mode >= MODE_WIPE && mode <= MODE_FIREWORK_SHOW);
 }
 
 struct RGBColor { uint8_t r, g, b; };
@@ -101,6 +116,7 @@ namespace ConfigStore {
   void      loop();                                // call from loop(): runs the deferred save
   void      setDefaults();                         // reset in-memory to defaults
   Settings  snapshot();                            // consistent copy safe across tasks
+  uint32_t  revision();                            // goes up with every change, from any source
   String    toJson();                              // serialize current settings
   bool      fromJson(const String& body, String& err); // merge-update from JSON
 }

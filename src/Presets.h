@@ -12,7 +12,7 @@
  *
  * Ids: built-in presets are 0, 1, 2, ... in table order (only ever appended);
  * the user's own are USER_BASE + slot. Own presets and favorites are kept in
- * their own NVS namespace, so "Reset defaults" does not touch them.
+ * their own NVS namespace, so "Reset settings" does not touch them.
  */
 #pragma once
 #include <Arduino.h>
@@ -25,6 +25,7 @@ namespace Presets {
   void   begin();                // load own presets and favorites
   int    builtInCount();
   String name(int id);           // "" if there is no such preset
+  String look(int id);           // the settings it applies, as JSON; "" if there is no such preset
   bool   apply(int id);          // false if there is no such preset
   int    current();              // last preset applied since boot, -1 if none
   int    next();                 // what the mode button applies next

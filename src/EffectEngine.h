@@ -30,6 +30,15 @@ private:
     CRGB  color;
     bool  active;
   };
+  struct Shell {           // one firework
+    enum Stage : uint8_t { IDLE, CLIMBING, BURST } stage;
+    float pos, top;        // rocket position and where it bursts
+    float age, reach, k;   // burst: seconds since, spread in LEDs, brightness
+    CRGB  color;
+  };
+  struct Ball { float h, v, v0; };   // height 0..1, speed, speed at the last bounce
+  static constexpr int MAX_SHELLS  = 3;
+  static constexpr int MAX_BALLS   = 3;
   static constexpr int MAX_RIPPLES = 6;
   static constexpr int MAX_COMETS  = 4;
   static constexpr int MAX_DROPS   = 6;
@@ -63,6 +72,20 @@ private:
   void renderBands(const Settings& s, const AudioFeatures& a);
   void renderToneColor(const AudioFeatures& a, float dt);
   void renderBeat(const Settings& s, const AudioFeatures& a, float dt);
+  void renderWipe(const Settings& s, float dt);
+  void renderTheater(const Settings& s, float dt);
+  void renderBalls(const Settings& s, float dt);
+  void renderMeteor(const Settings& s, float dt);
+  void renderJuggle(const Settings& s, float dt);
+  void renderPlasma(const Settings& s, float dt);
+  void renderConfetti(const Settings& s, float dt);
+  void renderCandle(const Settings& s, float dt);
+  int  launch(const CRGB& color, float strength);
+  void drawFireworks(const Settings& s, float dt);
+  void renderLightning(const Settings& s, const AudioFeatures& a, float dt);
+  void renderPaint(const Settings& s, const AudioFeatures& a, float dt);
+  void renderSoundWave(const Settings& s, const AudioFeatures& a, float dt);
+  void renderLoudRainbow(const Settings& s, const AudioFeatures& a, float dt);
 
   CRGB*    leds_    = nullptr;
   uint16_t n_       = 0;
@@ -97,11 +120,22 @@ private:
   uint32_t beat_  = 0;
   bool     hadTempo_ = false;
   CRGB     beatColor_ = CRGB::Black;
+  float    move_ = 0.0f;                    // position or phase of the effects from Wipe on
+  uint8_t  colorStep_ = 0;                  // which note color they are at
+  Ball     balls_[MAX_BALLS] = {};
+  Shell    shells_[MAX_SHELLS] = {};        // Fireworks
+  float    showWait_ = 0.0f;                // Firework show: seconds to the next launch
+  float    boltK_ = 0.0f, boltWait_ = 0.0f, boltPower_ = 0.0f;   // Lightning
+  int      boltLeft_ = 0, boltFrom_ = 0, boltTo_ = 0;
+  CRGB     boltColor_ = CRGB::White;
+  float    paintPos_ = 0.0f;                // Paint: how far the new color has got
+  float    paintK_ = 0.0f;                  // its brightness
+  CRGB     paintColor_ = CRGB::Black, paintOld_ = CRGB::Black;
   float    tunerCents_ = 0.0f;
   int      tunerNote_  = -1;
   uint32_t tunerLastNow_ = 0;
 
   // Late note: pitch is confirmed a little after the attack that starts it.
-  int      youngestRipple_ = -1, youngestComet_ = -1, youngestDrop_ = -1, lastNote_ = -1;
+  int      youngestRipple_ = -1, youngestComet_ = -1, youngestDrop_ = -1, youngestShell_ = -1, lastNote_ = -1;
   uint32_t attackAt_ = 0;
 };

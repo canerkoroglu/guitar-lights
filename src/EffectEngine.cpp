@@ -63,7 +63,10 @@ void EffectEngine::recolorRecent(const Settings& s, const AudioFeatures& a) {
   }
   if (youngestComet_ >= 0 && comets_[youngestComet_].active) comets_[youngestComet_].color = c;
   if (youngestDrop_ >= 0 && drops_[youngestDrop_].active) drops_[youngestDrop_].color = c;
+  if (youngestShell_ >= 0) shells_[youngestShell_].color = c;
   flashColor_ = blend(CRGB(CRGB::White), c, 64);
+  boltColor_  = c;
+  paintColor_ = c;
   burstColor_ = c;
   pulseColor_ = c;
   beatColor_  = c;
@@ -156,6 +159,33 @@ void EffectEngine::render(const Settings& s, uint32_t now, const AudioFeatures& 
     case MODE_BANDS:           renderBands(s, a);                        break;
     case MODE_TONE_COLOR:      renderToneColor(a, dt);                   break;
     case MODE_BEAT:            renderBeat(s, a, dt);                     break;
+    case MODE_WIPE:            renderWipe(s, dt);                        break;
+    case MODE_THEATER:         renderTheater(s, dt);                     break;
+    case MODE_BALLS:           renderBalls(s, dt);                       break;
+    case MODE_METEOR:          renderMeteor(s, dt);                      break;
+    case MODE_JUGGLE:          renderJuggle(s, dt);                      break;
+    case MODE_PLASMA:          renderPlasma(s, dt);                      break;
+    case MODE_CONFETTI:        renderConfetti(s, dt);                    break;
+    case MODE_CANDLE:          renderCandle(s, dt);                      break;
+
+    case MODE_FIREWORK_SHOW:   // a new one every 0.2-2.1 s
+      showWait_ -= dt;
+      if (showWait_ <= 0.0f) {
+        launch(toCRGB(s.noteColors[random8(12)]), 0.4f + random8() / 425.0f);
+        showWait_ = (0.35f + random8() / 260.0f) * (1.6f - s.speed * 0.01f);
+      }
+      drawFireworks(s, dt);
+      break;
+
+    case MODE_FIREWORKS:       // one per pick
+      if (a.attackDetected) youngestShell_ = launch(noteOrStatic(s, a), a.attackStrength);
+      drawFireworks(s, dt);
+      break;
+
+    case MODE_LIGHTNING:       renderLightning(s, a, dt);                break;
+    case MODE_PAINT:           renderPaint(s, a, dt);                    break;
+    case MODE_SOUND_WAVE:      renderSoundWave(s, a, dt);                break;
+    case MODE_LOUD_RAINBOW:    renderLoudRainbow(s, a, dt);              break;
 
     default:
       fill_solid(leds_, n_, CRGB::Black);
@@ -663,5 +693,231 @@ void EffectEngine::renderBeat(const Settings& s, const AudioFeatures& a, float d
   for (uint16_t i = 0; i < n_; i++) {
     const bool secondHalf = i >= (n_ + 1) / 2;
     leds_[idx(s, i)] = secondHalf == (bool)(a.beat & 1) ? on : off;
+  }
+}
+
+// Color wipe: a new color sweeps over the previous one, end to end, going
+// through the note colors in steps of 5 so neighbors differ. Speed = sweep.
+void EffectEngine::renderWipe(const Settings& s, float dt) {
+  move_ += dt * (0.15f + s.speed * 0.015f) * n_;       // LEDs, 0.15-1.65 sweeps/s
+  if (move_ < 0.0f || move_ >= n_ + 1.0f) { move_ = 0.0f; colorStep_ = (colorStep_ + 5) % 12; }
+  const CRGB now = toCRGB(s.noteColors[colorStep_ % 12]);
+  const CRGB old = toCRGB(s.noteColors[(colorStep_ + 7) % 12]);
+  for (uint16_t i = 0; i < n_; i++) {
+    leds_[idx(s, i)] = blend(old, now, (uint8_t)(255.0f * constrain(move_ - i, 0.0f, 1.0f)));
+  }
+}
+
+// Theater chase: every third LED lit, stepping along like the bulbs around a
+// theater sign, over a dim glow of the same color. Speed = steps.
+void EffectEngine::renderTheater(const Settings& s, float dt) {
+  move_ = fmodf(fabsf(move_) + dt * (1.0f + s.speed * 0.14f), 3.0f);   // 1-15 steps/s
+  const CRGB c = toCRGB(s.staticColor);
+  for (uint16_t i = 0; i < n_; i++) leds_[idx(s, i)] = i % 3 == (int)move_ % 3 ? c : scaled(c, 0.06f);
+}
+
+// Bouncing balls: three balls in three note colors dropped at LED 0's end,
+// each losing a little height per bounce and thrown up again once it lies
+// still. Speed = how fast time runs, Trail = tail.
+void EffectEngine::renderBalls(const Settings& s, float dt) {
+  static constexpr float G = 2.0f;                     // strip lengths/s^2
+  fadeToBlackBy(leds_, n_, trailFade(s));
+  dt *= 0.4f + s.speed * 0.016f;
+  for (int b = 0; b < MAX_BALLS; b++) {
+    Ball& ball = balls_[b];
+    ball.v -= G * dt;
+    ball.h += ball.v * dt;
+    if (ball.h <= 0.0f) {
+      ball.h  = 0.0f;
+      ball.v0 = ball.v0 * (0.90f - 0.05f * b);
+      if (ball.v0 < 0.35f) ball.v0 = 1.95f - 0.15f * b;   // 1.95: up to 95 % of the strip
+      ball.v = ball.v0;
+    }
+    dotAt(s, fminf(ball.h, 1.0f) * (n_ - 1), toCRGB(s.noteColors[(b * 4) % 12]));
+  }
+}
+
+// Meteor: a bright head falls along the strip and its tail burns out
+// unevenly; the next one has the next color. Speed = fall, Trail = tail.
+void EffectEngine::renderMeteor(const Settings& s, float dt) {
+  const uint8_t fade = trailFade(s);
+  for (uint16_t i = 0; i < n_; i++) if (random8() < 110) leds_[i].fadeToBlackBy(min(255, fade * 2));
+  move_ += dt * (4.0f + s.speed * 0.3f);               // LEDs/s
+  if (move_ < 0.0f || move_ > n_ * 1.8f + 3.0f) { move_ = 0.0f; colorStep_ = (colorStep_ + 1) % 12; }
+  const float pos  = n_ - 1 - move_;                   // from the far end toward LED 0
+  const CRGB  c    = toCRGB(s.noteColors[colorStep_ % 12]);
+  dotAt(s, pos + 1.0f, c);
+  dotAt(s, pos, blend(c, CRGB(CRGB::White), 110));
+}
+
+// Juggle: dots in different note colors swinging end to end at different
+// rates, weaving through each other. Speed = swing, Trail = tail.
+void EffectEngine::renderJuggle(const Settings& s, float dt) {
+  fadeToBlackBy(leds_, n_, trailFade(s));
+  move_ = fmodf(fabsf(move_) + dt * (0.3f + s.speed * 0.022f), 2.0f * (float)M_PI * 20.0f);
+  const int dots = n_ < 12 ? 3 : 4;
+  for (int d = 0; d < dots; d++) {
+    // Rates in steps of 0.35 = 7/20: all of them line up when move_ wraps.
+    const float p = 0.5f + 0.5f * sinf(move_ * (1.0f + 0.35f * d) + d);
+    dotAt(s, p * (n_ - 1), toCRGB(s.noteColors[(d * 12 / dots) % 12]));
+  }
+}
+
+// Plasma: colors from three slow waves flowing through each other. Speed.
+void EffectEngine::renderPlasma(const Settings& s, float dt) {
+  move_ = fmodf(fabsf(move_) + dt * (4.0f + s.speed * 0.9f), 65536.0f);
+  const uint16_t t = (uint16_t)move_;
+  for (uint16_t i = 0; i < n_; i++) {
+    const uint8_t x   = (uint8_t)(i * 200 / n_);
+    const uint8_t hue = (sin8(x + t) + sin8(x / 2 + 80 - t * 2) + sin8(t / 2 - x)) / 3 + t / 4;
+    leds_[idx(s, i)] = CHSV(hue, 235, 130 + scale8(sin8(x * 2 - t * 2), 125));
+  }
+}
+
+// Confetti: specks in random note colors pop up and fade. Speed = how many
+// (~2-28 per second), Trail = how long they last.
+void EffectEngine::renderConfetti(const Settings& s, float dt) {
+  fadeToBlackBy(leds_, n_, (uint8_t)max(1, trailFade(s) / 3));
+  twinkleAcc_ += dt * (2.0f + s.speed * 0.26f);
+  while (twinkleAcc_ >= 1.0f) {
+    twinkleAcc_ -= 1.0f;
+    leds_[random16(n_)] = toCRGB(s.noteColors[random8(12)]);
+  }
+}
+
+// Candle: the static color flickering like a flame, all LEDs together with
+// small differences between them. Speed = how restless it is.
+void EffectEngine::renderCandle(const Settings& s, float dt) {
+  move_ = fmodf(fabsf(move_) + dt * (100.0f + s.speed * 8.0f), 65536.0f);
+  const uint16_t t = (uint16_t)move_;
+  const CRGB     c = toCRGB(s.staticColor);
+  const int  flame = inoise8(t) + inoise8(t * 3u, 900) / 2;             // slow sway + quick flicker
+  for (uint16_t i = 0; i < n_; i++) {
+    const int own = inoise8(i * 90, t) / 2;
+    // In integers: a float constrain() here crashes the ESP32 compiler (GCC 8.4).
+    CRGB led = c;
+    led.nscale8_video((uint8_t)constrain((flame + own - 100) * 255 / 200, 31, 255));
+    leds_[idx(s, i)] = led;
+  }
+}
+
+// Starts a firework: a harder pick flies higher and bursts wider. Returns its
+// slot: a free one, otherwise the one that burst longest ago.
+int EffectEngine::launch(const CRGB& color, float strength) {
+  int slot = 0;
+  for (int i = 0; i < MAX_SHELLS; i++) {
+    if (shells_[i].stage == Shell::IDLE) { slot = i; break; }
+    if (shells_[i].age > shells_[slot].age) slot = i;
+  }
+  const float k = constrain(strength, 0.3f, 1.0f);
+  Shell& f = shells_[slot];
+  f.stage = Shell::CLIMBING;
+  f.pos   = 0.0f;
+  f.top   = (n_ - 1) * (0.35f + 0.35f * k + random8() / 1700.0f);       // 0.46-0.85 of the strip
+  f.reach = n_ * (0.18f + 0.22f * k);
+  f.age   = 0.0f;
+  f.k     = 0.65f + 0.35f * k;
+  f.color = color;
+  return slot;
+}
+
+// Fireworks: a small warm rocket climbs, slowing down, and bursts with a
+// white flash into sparks of its color that spread, crackle and go out.
+// Speed = how fast it climbs, Trail = glow.
+void EffectEngine::drawFireworks(const Settings& s, float dt) {
+  static const float SPARK[] = {-1.0f, -0.62f, -0.28f, 0.28f, 0.62f, 1.0f};
+  fadeToBlackBy(leds_, n_, trailFade(s));
+  for (Shell& f : shells_) {
+    if (f.stage == Shell::CLIMBING) {
+      // Fast at first, slower near the top. The +1 makes it arrive.
+      f.pos += dt * (2.0f + s.speed * 0.06f) * (f.top - f.pos + 1.0f + n_ * 0.1f);
+      if (f.pos < f.top) { dotAt(s, f.pos, CRGB(210, 115, 35)); continue; }
+      f.pos   = f.top;
+      f.stage = Shell::BURST;
+    }
+    if (f.stage != Shell::BURST) continue;
+    f.age += dt;
+    const float glow = f.k * expf(-f.age * 1.9f);
+    if (glow < 0.04f) { f.stage = Shell::IDLE; continue; }
+    const float r     = f.reach * (1.0f - expf(-f.age * 5.0f));
+    const float white = fmaxf(0.0f, 1.0f - f.age * 6.0f);               // flash, ~160 ms
+    const CRGB  c     = blend(f.color, CRGB(CRGB::White), (uint8_t)(white * 220.0f));
+    for (float d : SPARK) {
+      if (f.age > 0.35f && random8() < 90) continue;                    // crackle
+      dotAt(s, f.pos + d * r, scaled(c, glow));
+    }
+    if (white > 0.0f) dotAt(s, f.pos, scaled(c, f.k));
+  }
+}
+
+// Lightning: each pick strikes 2-4 quick, nearly white flashes, each on its
+// own part of the strip; a harder pick strikes wider and more often. The sky
+// glows faintly in the note color while the sound rings.
+void EffectEngine::renderLightning(const Settings& s, const AudioFeatures& a, float dt) {
+  if (a.attackDetected) {
+    boltPower_ = constrain(a.attackStrength, 0.3f, 1.0f);
+    boltLeft_  = 2 + (int)lroundf(boltPower_ * 2.0f);
+    boltWait_  = 0.0f;
+    boltColor_ = noteOrStatic(s, a);
+  }
+  boltK_ *= expf(-dt / 0.045f);
+  boltWait_ -= dt;
+  if (boltLeft_ > 0 && boltWait_ <= 0.0f) {
+    const int len = max(1, (int)lroundf(n_ * (0.3f + 0.7f * boltPower_) * (0.6f + random8() / 640.0f)));
+    boltFrom_ = random16(max(1, n_ - len + 1));
+    boltTo_   = boltFrom_ + len;
+    boltK_    = (0.5f + 0.5f * boltPower_) * (0.7f + random8() / 850.0f);
+    boltWait_ = 0.05f + random8() / 2800.0f;            // 50-140 ms between strikes
+    boltLeft_--;
+  }
+  const CRGB sky  = scaled(noteOrStatic(s, a), 0.12f * a.level);
+  const CRGB bolt = scaled(blend(boltColor_, CRGB(CRGB::White), 190), boltK_);
+  for (int i = 0; i < n_; i++) leds_[i] = sky | (i >= boltFrom_ && i < boltTo_ ? bolt : scaled(bolt, 0.15f));
+}
+
+// Paint: each pick sweeps its note color over the previous one, and the color
+// stays until the next pick, slowly drying out. Speed = sweep, Trail = how
+// long the color lasts (time constant 0.3-6 s).
+void EffectEngine::renderPaint(const Settings& s, const AudioFeatures& a, float dt) {
+  if (a.attackDetected) {
+    paintOld_   = scaled(paintColor_, paintK_);
+    paintColor_ = noteOrStatic(s, a);
+    paintK_     = 0.5f + 0.5f * constrain(a.attackStrength, 0.0f, 1.0f);
+    paintPos_   = 0.0f;
+  }
+  paintK_ *= expf(-dt / (0.3f + s.trail * 0.057f));
+  if (paintPos_ < n_) paintPos_ += dt * (1.0f + s.speed * 0.07f) * n_;   // 1-8 sweeps/s
+  const CRGB c = scaled(paintColor_, paintK_ < 0.02f ? 0.0f : paintK_);
+  for (int i = 0; i < n_; i++) {
+    leds_[idx(s, i)] = blend(paintOld_, c, (uint8_t)(255.0f * constrain(paintPos_ - i, 0.0f, 1.0f)));
+  }
+}
+
+// Sound wave: the loudness starts in the middle and travels out to both ends
+// in the note color, so the strip shows the last moments of the playing.
+// Speed = how fast it travels.
+void EffectEngine::renderSoundWave(const Settings& s, const AudioFeatures& a, float dt) {
+  const int mid = n_ / 2;                              // symmetric: no idx() needed
+  const CRGB c  = scaled(noteOrStatic(s, a), a.level * a.level);   // squared: stronger contrast
+  flowAcc_ += dt * (4.0f + s.speed * 0.36f);           // LEDs/s
+  while (flowAcc_ >= 1.0f) {
+    flowAcc_ -= 1.0f;
+    for (int i = n_ - 1; i > mid; i--) leds_[i] = leds_[i - 1];
+    leds_[mid] = c;
+  }
+  for (int i = 0; i < mid; i++) leds_[i] = leds_[n_ - 1 - i];
+}
+
+// Loud rainbow: a rainbow that wakes up with the playing: brighter and faster
+// the louder it is, with a white glitter on each pick. Speed.
+void EffectEngine::renderLoudRainbow(const Settings& s, const AudioFeatures& a, float dt) {
+  move_ = fmodf(fabsf(move_) + dt * (8.0f + s.speed * 2.5f) * (0.15f + a.level), 256.0f);
+  const uint8_t v = (uint8_t)(12.0f + 243.0f * constrain(a.level, 0.0f, 1.0f));
+  for (uint16_t i = 0; i < n_; i++) leds_[idx(s, i)] = CHSV((uint8_t)((int)move_ + i * 256 / n_), 240, v);
+  if (a.attackDetected) { boltK_ = fmaxf(0.4f, a.attackStrength); boltFrom_ = random8(3); }
+  boltK_ *= expf(-dt / 0.08f);
+  if (boltK_ > 0.03f) {
+    const CRGB white = scaled(CRGB(CRGB::White), boltK_);
+    for (int i = boltFrom_; i < n_; i += 3) leds_[i] |= white;
   }
 }

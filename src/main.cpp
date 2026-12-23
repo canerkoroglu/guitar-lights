@@ -36,7 +36,7 @@
  *
  * Watchdog: if loop() or the audio task stops running for WDT_TIMEOUT_S the
  * chip restarts. The reason of the last restart is printed at boot, in the
- * heartbeat (rst=...) and on the web page (System card); see ResetReason.h.
+ * heartbeat (rst=...) and on the web page (Diagnostics); see ResetReason.h.
  *
  * Mode button (XIAO D1 / DevKit GPIO25 to GND): short press = next preset,
  * hold 0.8 s = LEDs on/off, hold 3 s = Wi-Fi on/off.

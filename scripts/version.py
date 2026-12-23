@@ -1,5 +1,5 @@
 # PlatformIO pre-build script: writes the git version to FwVersion.h, shown on
-# the web page's System card. The file is only rewritten when the version
+# the web page. The file is only rewritten when the version
 # changes, so it does not trigger needless rebuilds.
 import os
 import subprocess

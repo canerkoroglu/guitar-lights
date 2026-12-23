@@ -4,7 +4,7 @@
  *
  * Password: DEFAULT_PASS until it is changed on the web page (POST /api/wifi)
  * or over USB serial. It is kept in its own NVS namespace, apart from
- * Settings, so GET /api/config and "Reset defaults" never touch it. A change
+ * Settings, so GET /api/config and "Reset settings" never touch it. A change
  * is saved at once and takes effect by restarting the board (Restart.h). A
  * forgotten password is recovered over USB: serial command "wifi reset".
  *

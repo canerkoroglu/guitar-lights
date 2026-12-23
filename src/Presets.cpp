@@ -33,7 +33,7 @@ const Preset PRESETS[] = {
   {"Campfire",      R"({"mode":16,"speed":50,"trail":70})"},
   {"Night ocean",   R"({"mode":11,"speed":20,"trail":50})"},
   {"Strobe",        R"({"mode":13,"speed":50,"trail":50,"noteColors":)" NEON "}"},
-  {"Fireworks",     R"({"mode":17,"speed":50,"trail":40,"noteColors":)" NEON "}"},
+  {"Sparks",        R"({"mode":17,"speed":50,"trail":40,"noteColors":)" NEON "}"},
   {"Rhythm",        R"({"mode":19,"speed":50,"trail":50,"noteColors":)" NEON "}"},
   {"Starry night",  R"({"mode":9,"speed":30,"trail":80,"staticColor":"#b0c8ff"})"},
   {"Police",        R"({"mode":20,"speed":60,"trail":50})"},
@@ -48,6 +48,20 @@ const Preset PRESETS[] = {
   {"Spectrum",      R"({"mode":26,"speed":50,"trail":45})"},
   {"Tone color",    R"({"mode":27,"speed":50,"trail":50})"},
   {"On the beat",   R"({"mode":28,"speed":50,"trail":45,"staticColor":"#ff40a0","noteColors":)" NEON "}"},
+  {"Color wipe",    R"({"mode":29,"speed":40,"trail":50,"noteColors":)" RAINBOW "}"},
+  {"Theater lights", R"({"mode":30,"speed":45,"trail":50,"staticColor":"#ffb040"})"},
+  {"Bouncing balls", R"({"mode":31,"speed":50,"trail":30,"noteColors":)" NEON "}"},
+  {"Meteor",        R"({"mode":32,"speed":55,"trail":70,"noteColors":)" FIRE "}"},
+  {"Juggle",        R"({"mode":33,"speed":45,"trail":55,"noteColors":)" RAINBOW "}"},
+  {"Plasma",        R"({"mode":34,"speed":35,"trail":50})"},
+  {"Confetti",      R"({"mode":35,"speed":60,"trail":70,"noteColors":)" NEON "}"},
+  {"Candle",        R"({"mode":36,"speed":50,"trail":50,"staticColor":"#ff7a18"})"},
+  {"Firework show", R"({"mode":37,"speed":50,"trail":55,"noteColors":)" NEON "}"},
+  {"Fireworks",     R"({"mode":38,"speed":60,"trail":55,"noteColors":)" NEON "}"},
+  {"Thunder",       R"({"mode":39,"speed":50,"trail":50,"staticColor":"#5080ff","noteColors":)" ICE "}"},
+  {"Paint",         R"({"mode":40,"speed":60,"trail":80,"noteColors":)" RAINBOW "}"},
+  {"Sound wave",    R"({"mode":41,"speed":55,"trail":50,"staticColor":"#00c8ff","noteColors":)" RAINBOW "}"},
+  {"Loud rainbow",  R"({"mode":42,"speed":50,"trail":50})"},
 };
 
 constexpr int COUNT = sizeof(PRESETS) / sizeof(PRESETS[0]);
@@ -123,10 +137,15 @@ String Presets::name(int id) {
   return isUser(id) ? users[slotOf(id)].name : String();
 }
 
+String Presets::look(int id) {
+  if (id >= 0 && id < COUNT) return PRESETS[id].json;
+  return isUser(id) ? users[slotOf(id)].look : String();
+}
+
 bool Presets::apply(int id) {
   if (!exists(id)) return false;
   String err;
-  if (!ConfigStore::fromJson(isUser(id) ? users[slotOf(id)].look : String(PRESETS[id].json), err)) return false;
+  if (!ConfigStore::fromJson(look(id), err)) return false;
   ConfigStore::requestSave();
   lastApplied = id;
   return true;

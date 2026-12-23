@@ -12,6 +12,7 @@ static portMUX_TYPE settingsMux = portMUX_INITIALIZER_UNLOCKED;
 static constexpr uint32_t SAVE_DELAY_MS = 2000;
 static bool     dirty      = false;
 static uint32_t lastChange = 0;
+static uint32_t rev        = 0;   // only touched from loop()
 
 static String toHex(const RGBColor& c) {
   char b[8];
@@ -67,7 +68,10 @@ void ConfigStore::setDefaults() {
   portENTER_CRITICAL(&settingsMux);
   g = d;
   portEXIT_CRITICAL(&settingsMux);
+  rev++;
 }
+
+uint32_t ConfigStore::revision() { return rev; }
 
 Settings ConfigStore::snapshot() {
   portENTER_CRITICAL(&settingsMux);
@@ -180,5 +184,6 @@ bool ConfigStore::fromJson(const String& body, String& err) {
   portENTER_CRITICAL(&settingsMux);
   g = next;
   portEXIT_CRITICAL(&settingsMux);
+  rev++;
   return true;
 }
